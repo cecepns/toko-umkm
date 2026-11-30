@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from '@/context/AuthContext';
 import { CartProvider } from '@/context/CartContext';
+import InstallPwaButton from '@/components/InstallPwaButton';
 
 import HomePage from '@/pages/HomePage';
 import CatalogPage from '@/pages/CatalogPage';
@@ -37,6 +38,7 @@ export default function App() {
               },
             }}
           />
+          <InstallPwaButton />
           <Routes>
             {/* Buyer Storefront Routes */}
             <Route path="/" element={<HomePage />} />
