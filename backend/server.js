@@ -1,0 +1,1641 @@
+const express = require('express');
+const mysql = require('mysql2/promise');
+const cors = require('cors');
+const dotenv = require('dotenv');
+const multer = require('multer');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const path = require('path');
+const fs = require('fs');
+
+dotenv.config();
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+const UPLOAD_DIR = process.env.UPLOAD_DIR || 'uploads-ud-mahatani';
+const UPLOAD_PATH = path.join(__dirname, UPLOAD_DIR);
+const JWT_SECRET = process.env.JWT_SECRET || 'ud_mahatani_secret_key';
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
+
+if (!fs.existsSync(UPLOAD_PATH)) {
+  fs.mkdirSync(UPLOAD_PATH, { recursive: true });
+}
+
+// Middleware
+app.use(
+  cors({
+    origin: process.env.CLIENT_URL ? process.env.CLIENT_URL.split(',') : '*',
+    credentials: true,
+  })
+);
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use('/uploads', express.static(UPLOAD_PATH));
+
+// Database Pool
+const pool = mysql.createPool({
+  host: process.env.DB_HOST || 'localhost',
+  port: Number(process.env.DB_PORT || 3306),
+  user: process.env.DB_USER || 'root',
+  password: process.env.DB_PASSWORD || '',
+  database: process.env.DB_NAME || 'ud_mahatani',
+  waitForConnections: true,
+  connectionLimit: 10,
+  queueLimit: 0,
+  charset: 'utf8mb4',
+});
+
+// Multer Secure Upload Configuration
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    cb(null, UPLOAD_PATH);
+  },
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const safeName = path
+      .basename(file.originalname, ext)
+      .replace(/[^a-zA-Z0-9-_]/g, '-')
+      .slice(0, 40);
+    cb(null, `${Date.now()}-${Math.round(Math.random() * 1e6)}-${safeName}${ext}`);
+  },
+});
+
+const fileFilter = (_req, file, cb) => {
+  const allowedMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+  if (allowedMimes.includes(file.mimetype)) {
+    cb(null, true);
+  } else {
+    cb(new Error('Format file harus berupa JPG, PNG, atau WEBP'), false);
+  }
+};
+
+const upload = multer({
+  storage,
+  fileFilter,
+  limits: { fileSize: 5 * 1024 * 1024 },
+});
+
+// Helpers
+const slugify = (text) =>
+  String(text || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-');
+
+const parsePagination = (query) => {
+  const page = Math.max(1, parseInt(query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(query.limit, 10) || 10));
+  const offset = (page - 1) * limit;
+  return { page, limit, offset };
+};
+
+const buildPaginationResponse = (page, limit, total) => ({
+  page,
+  limit,
+  total,
+  totalPages: Math.max(1, Math.ceil(total / limit)),
+});
+
+const removeUploadedFile = (fileUrl) => {
+  if (!fileUrl || fileUrl.startsWith('/uploads/samples/')) return;
+  const relative = fileUrl.replace(/^\/uploads\//, '');
+  const fullPath = path.join(UPLOAD_PATH, relative);
+  if (fullPath.startsWith(UPLOAD_PATH) && fs.existsSync(fullPath)) {
+    fs.unlink(fullPath, () => {});
+  }
+};
+
+// Auth Middlewares
+const authenticateToken = (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  if (!token) {
+    return res.status(401).json({ success: false, message: 'Silakan login terlebih dahulu' });
+  }
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    req.user = decoded;
+    return next();
+  } catch (err) {
+    return res.status(401).json({ success: false, message: 'Sesi login tidak valid atau kadaluarsa' });
+  }
+};
+
+const requireAdmin = (req, res, next) => {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ success: false, message: 'Akses ditolak. Khusus Admin.' });
+  }
+  return next();
+};
+
+// Attach product images helper
+const attachProductImages = async (products) => {
+  if (!products.length) return [];
+  const ids = products.map((p) => p.id);
+  const placeholders = ids.map(() => '?').join(',');
+  const [images] = await pool.query(
+    `SELECT id, product_id, image_url, is_primary, sort_order
+     FROM product_images
+     WHERE product_id IN (${placeholders})
+     ORDER BY is_primary DESC, sort_order ASC, id ASC`,
+    ids
+  );
+
+  const imageMap = {};
+  for (const img of images) {
+    if (!imageMap[img.product_id]) imageMap[img.product_id] = [];
+    imageMap[img.product_id].push(img);
+  }
+
+  return products.map((p) => {
+    const imgs = imageMap[p.id] || [];
+    return {
+      ...p,
+      price: Number(p.price),
+      discount_price: p.discount_price !== null ? Number(p.discount_price) : null,
+      images: imgs,
+      primary_image: imgs.length > 0 ? imgs[0].image_url : null,
+    };
+  });
+};
+
+// ==========================================================
+// Health Check
+// ==========================================================
+app.get('/api/health', async (_req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ success: true, message: 'UD. Maha Tani API is running', database: 'connected' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Database connection error', error: err.message });
+  }
+});
+
+// ==========================================================
+// Auth Routes
+// ==========================================================
+app.post('/api/auth/register', async (req, res) => {
+  try {
+    const { name, email, phone, password, address } = req.body;
+    if (!name || !email || !password) {
+      return res.status(400).json({ success: false, message: 'Nama, email, dan password wajib diisi' });
+    }
+    if (String(password).length < 6) {
+      return res.status(400).json({ success: false, message: 'Password minimal 6 karakter' });
+    }
+
+    const cleanEmail = String(email).trim().toLowerCase();
+    const [existing] = await pool.query('SELECT id FROM users WHERE email = ?', [cleanEmail]);
+    if (existing.length > 0) {
+      return res.status(409).json({ success: false, message: 'Email sudah terdaftar' });
+    }
+
+    const passwordHash = await bcrypt.hash(String(password), 10);
+    const [result] = await pool.query(
+      'INSERT INTO users (name, email, phone, password_hash, role, address) VALUES (?, ?, ?, ?, ?, ?)',
+      [String(name).trim(), cleanEmail, phone ? String(phone).trim() : null, passwordHash, 'buyer', address ? String(address).trim() : null]
+    );
+
+    const user = {
+      id: result.insertId,
+      name: String(name).trim(),
+      email: cleanEmail,
+      phone: phone ? String(phone).trim() : null,
+      role: 'buyer',
+      address: address ? String(address).trim() : null,
+    };
+    const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+
+    res.status(201).json({ success: true, message: 'Registrasi berhasil', data: { token, user } });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal mendaftar', error: err.message });
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    if (!email || !password) {
+      return res.status(400).json({ success: false, message: 'Email dan password wajib diisi' });
+    }
+
+    const cleanEmail = String(email).trim().toLowerCase();
+    const [rows] = await pool.query('SELECT * FROM users WHERE email = ?', [cleanEmail]);
+    if (rows.length === 0) {
+      return res.status(401).json({ success: false, message: 'Email atau password salah' });
+    }
+
+    const userRow = rows[0];
+    const valid = await bcrypt.compare(String(password), userRow.password_hash);
+    if (!valid) {
+      return res.status(401).json({ success: false, message: 'Email atau password salah' });
+    }
+
+    const user = {
+      id: userRow.id,
+      name: userRow.name,
+      email: userRow.email,
+      phone: userRow.phone,
+      role: userRow.role,
+      address: userRow.address,
+    };
+    const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+
+    res.json({ success: true, message: 'Login berhasil', data: { token, user } });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal login', error: err.message });
+  }
+});
+
+app.get('/api/auth/profile', authenticateToken, async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      'SELECT id, name, email, phone, role, address, created_at FROM users WHERE id = ?',
+      [req.user.id]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Pengguna tidak ditemukan' });
+    }
+    res.json({ success: true, data: rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat profil', error: err.message });
+  }
+});
+
+app.put('/api/auth/profile', authenticateToken, async (req, res) => {
+  try {
+    const { name, phone, address, password } = req.body;
+    if (!name) {
+      return res.status(400).json({ success: false, message: 'Nama wajib diisi' });
+    }
+
+    if (password && String(password).length > 0) {
+      if (String(password).length < 6) {
+        return res.status(400).json({ success: false, message: 'Password baru minimal 6 karakter' });
+      }
+      const passwordHash = await bcrypt.hash(String(password), 10);
+      await pool.query(
+        'UPDATE users SET name = ?, phone = ?, address = ?, password_hash = ? WHERE id = ?',
+        [String(name).trim(), phone || null, address || null, passwordHash, req.user.id]
+      );
+    } else {
+      await pool.query(
+        'UPDATE users SET name = ?, phone = ?, address = ? WHERE id = ?',
+        [String(name).trim(), phone || null, address || null, req.user.id]
+      );
+    }
+
+    const [rows] = await pool.query(
+      'SELECT id, name, email, phone, role, address FROM users WHERE id = ?',
+      [req.user.id]
+    );
+    res.json({ success: true, message: 'Profil berhasil diperbarui', data: rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memperbarui profil', error: err.message });
+  }
+});
+
+// ==========================================================
+// Categories Routes
+// ==========================================================
+app.get('/api/categories', async (req, res) => {
+  try {
+    const { page, limit, offset } = parsePagination(req.query);
+    const search = req.query.search ? String(req.query.search).trim() : '';
+    const activeOnly = req.query.active_only === 'true' || req.query.active_only === '1';
+    const sortMap = {
+      newest: 'c.created_at DESC',
+      oldest: 'c.created_at ASC',
+      name_asc: 'c.name ASC',
+      name_desc: 'c.name DESC',
+    };
+    const orderBy = sortMap[req.query.sort] || 'c.id ASC';
+
+    const where = [];
+    const params = [];
+
+    if (search) {
+      where.push('(c.name LIKE ? OR c.description LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`);
+    }
+    if (activeOnly) {
+      where.push('c.is_active = 1');
+    }
+
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+
+    const [[countRow]] = await pool.query(`SELECT COUNT(*) AS total FROM categories c ${whereSql}`, params);
+    const [rows] = await pool.query(
+      `SELECT c.*,
+        (SELECT COUNT(*) FROM sub_categories sc WHERE sc.category_id = c.id) AS sub_categories_count,
+        (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id) AS products_count
+       FROM categories c
+       ${whereSql}
+       ORDER BY ${orderBy}
+       LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+
+    res.json({
+      success: true,
+      data: rows,
+      pagination: buildPaginationResponse(page, limit, countRow.total),
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat kategori', error: err.message });
+  }
+});
+
+app.post('/api/categories', authenticateToken, requireAdmin, upload.single('image'), async (req, res) => {
+  try {
+    const { name, description, icon_name, is_active } = req.body;
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ success: false, message: 'Nama kategori wajib diisi' });
+    }
+
+    const cleanName = String(name).trim();
+    let slug = slugify(cleanName);
+    const [dup] = await pool.query('SELECT id FROM categories WHERE slug = ?', [slug]);
+    if (dup.length > 0) slug = `${slug}-${Date.now().toString().slice(-4)}`;
+
+    const imageUrl = req.file ? `/uploads/${req.file.filename}` : null;
+    const active = is_active === undefined ? 1 : Number(is_active) ? 1 : 0;
+
+    const [result] = await pool.query(
+      'INSERT INTO categories (name, slug, description, icon_name, image_url, is_active) VALUES (?, ?, ?, ?, ?, ?)',
+      [cleanName, slug, description ? String(description).trim() : null, icon_name || 'Sprout', imageUrl, active]
+    );
+
+    const [rows] = await pool.query('SELECT * FROM categories WHERE id = ?', [result.insertId]);
+    res.status(201).json({ success: true, message: 'Kategori berhasil ditambahkan', data: rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal menambahkan kategori', error: err.message });
+  }
+});
+
+app.put('/api/categories/:id', authenticateToken, requireAdmin, upload.single('image'), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [existingRows] = await pool.query('SELECT * FROM categories WHERE id = ?', [id]);
+    if (existingRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Kategori tidak ditemukan' });
+    }
+
+    const existing = existingRows[0];
+    const { name, description, icon_name, is_active } = req.body;
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ success: false, message: 'Nama kategori wajib diisi' });
+    }
+
+    const cleanName = String(name).trim();
+    let slug = slugify(cleanName);
+    const [dup] = await pool.query('SELECT id FROM categories WHERE slug = ? AND id != ?', [slug, id]);
+    if (dup.length > 0) slug = `${slug}-${id}`;
+
+    let imageUrl = existing.image_url;
+    if (req.file) {
+      removeUploadedFile(existing.image_url);
+      imageUrl = `/uploads/${req.file.filename}`;
+    }
+
+    const active = is_active === undefined ? existing.is_active : Number(is_active) ? 1 : 0;
+
+    await pool.query(
+      'UPDATE categories SET name = ?, slug = ?, description = ?, icon_name = ?, image_url = ?, is_active = ? WHERE id = ?',
+      [cleanName, slug, description !== undefined ? description : existing.description, icon_name || existing.icon_name, imageUrl, active, id]
+    );
+
+    const [rows] = await pool.query('SELECT * FROM categories WHERE id = ?', [id]);
+    res.json({ success: true, message: 'Kategori berhasil diperbarui', data: rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memperbarui kategori', error: err.message });
+  }
+});
+
+app.delete('/api/categories/:id', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [prodCheck] = await pool.query('SELECT COUNT(*) AS total FROM products WHERE category_id = ?', [id]);
+    if (prodCheck[0].total > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Kategori masih digunakan oleh produk. Pindahkan atau hapus produk terlebih dahulu.',
+      });
+    }
+
+    const [rows] = await pool.query('SELECT * FROM categories WHERE id = ?', [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Kategori tidak ditemukan' });
+    }
+
+    removeUploadedFile(rows[0].image_url);
+    await pool.query('DELETE FROM categories WHERE id = ?', [id]);
+    res.json({ success: true, message: 'Kategori berhasil dihapus' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal menghapus kategori', error: err.message });
+  }
+});
+
+// ==========================================================
+// Sub-Categories Routes
+// ==========================================================
+app.get('/api/sub-categories', async (req, res) => {
+  try {
+    const { page, limit, offset } = parsePagination(req.query);
+    const search = req.query.search ? String(req.query.search).trim() : '';
+    const categoryId = req.query.category_id ? Number(req.query.category_id) : null;
+    const activeOnly = req.query.active_only === 'true' || req.query.active_only === '1';
+
+    const sortMap = {
+      newest: 'sc.created_at DESC',
+      oldest: 'sc.created_at ASC',
+      name_asc: 'sc.name ASC',
+      name_desc: 'sc.name DESC',
+    };
+    const orderBy = sortMap[req.query.sort] || 'sc.id ASC';
+
+    const where = [];
+    const params = [];
+
+    if (search) {
+      where.push('(sc.name LIKE ? OR sc.description LIKE ? OR c.name LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    }
+    if (categoryId) {
+      where.push('sc.category_id = ?');
+      params.push(categoryId);
+    }
+    if (activeOnly) {
+      where.push('sc.is_active = 1');
+    }
+
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+
+    const [[countRow]] = await pool.query(
+      `SELECT COUNT(*) AS total FROM sub_categories sc LEFT JOIN categories c ON sc.category_id = c.id ${whereSql}`,
+      params
+    );
+    const [rows] = await pool.query(
+      `SELECT sc.*, c.name AS category_name,
+        (SELECT COUNT(*) FROM products p WHERE p.sub_category_id = sc.id) AS products_count
+       FROM sub_categories sc
+       LEFT JOIN categories c ON sc.category_id = c.id
+       ${whereSql}
+       ORDER BY ${orderBy}
+       LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+
+    res.json({
+      success: true,
+      data: rows,
+      pagination: buildPaginationResponse(page, limit, countRow.total),
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat sub kategori', error: err.message });
+  }
+});
+
+app.post('/api/sub-categories', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { category_id, name, description, is_active } = req.body;
+    if (!category_id || !name || !String(name).trim()) {
+      return res.status(400).json({ success: false, message: 'Kategori induk dan nama sub kategori wajib diisi' });
+    }
+
+    const cleanName = String(name).trim();
+    let slug = slugify(cleanName);
+    const [dup] = await pool.query('SELECT id FROM sub_categories WHERE slug = ?', [slug]);
+    if (dup.length > 0) slug = `${slug}-${Date.now().toString().slice(-4)}`;
+
+    const active = is_active === undefined ? 1 : Number(is_active) ? 1 : 0;
+
+    const [result] = await pool.query(
+      'INSERT INTO sub_categories (category_id, name, slug, description, is_active) VALUES (?, ?, ?, ?, ?)',
+      [Number(category_id), cleanName, slug, description ? String(description).trim() : null, active]
+    );
+
+    const [rows] = await pool.query(
+      'SELECT sc.*, c.name AS category_name FROM sub_categories sc LEFT JOIN categories c ON sc.category_id = c.id WHERE sc.id = ?',
+      [result.insertId]
+    );
+    res.status(201).json({ success: true, message: 'Sub kategori berhasil ditambahkan', data: rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal menambahkan sub kategori', error: err.message });
+  }
+});
+
+app.put('/api/sub-categories/:id', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [existingRows] = await pool.query('SELECT * FROM sub_categories WHERE id = ?', [id]);
+    if (existingRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Sub kategori tidak ditemukan' });
+    }
+    const existing = existingRows[0];
+
+    const { category_id, name, description, is_active } = req.body;
+    if (!category_id || !name || !String(name).trim()) {
+      return res.status(400).json({ success: false, message: 'Kategori induk dan nama sub kategori wajib diisi' });
+    }
+
+    const cleanName = String(name).trim();
+    let slug = slugify(cleanName);
+    const [dup] = await pool.query('SELECT id FROM sub_categories WHERE slug = ? AND id != ?', [slug, id]);
+    if (dup.length > 0) slug = `${slug}-${id}`;
+
+    const active = is_active === undefined ? existing.is_active : Number(is_active) ? 1 : 0;
+
+    await pool.query(
+      'UPDATE sub_categories SET category_id = ?, name = ?, slug = ?, description = ?, is_active = ? WHERE id = ?',
+      [Number(category_id), cleanName, slug, description !== undefined ? description : existing.description, active, id]
+    );
+
+    const [rows] = await pool.query(
+      'SELECT sc.*, c.name AS category_name FROM sub_categories sc LEFT JOIN categories c ON sc.category_id = c.id WHERE sc.id = ?',
+      [id]
+    );
+    res.json({ success: true, message: 'Sub kategori berhasil diperbarui', data: rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memperbarui sub kategori', error: err.message });
+  }
+});
+
+app.delete('/api/sub-categories/:id', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [rows] = await pool.query('SELECT id FROM sub_categories WHERE id = ?', [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Sub kategori tidak ditemukan' });
+    }
+    await pool.query('DELETE FROM sub_categories WHERE id = ?', [id]);
+    res.json({ success: true, message: 'Sub kategori berhasil dihapus' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal menghapus sub kategori', error: err.message });
+  }
+});
+
+// ==========================================================
+// Products Routes (Multiple Images Support)
+// ==========================================================
+app.get('/api/products', async (req, res) => {
+  try {
+    const { page, limit, offset } = parsePagination(req.query);
+    const search = req.query.search ? String(req.query.search).trim() : '';
+    const categoryId = req.query.category_id ? Number(req.query.category_id) : null;
+    const subCategoryId = req.query.sub_category_id ? Number(req.query.sub_category_id) : null;
+    const featured = req.query.featured === 'true' || req.query.featured === '1';
+    const activeOnly = req.query.active_only === 'true' || req.query.active_only === '1';
+
+    const sortMap = {
+      newest: 'p.created_at DESC',
+      bestseller: 'p.sold_count DESC, p.created_at DESC',
+      price_asc: 'COALESCE(p.discount_price, p.price) ASC',
+      price_desc: 'COALESCE(p.discount_price, p.price) DESC',
+      name_asc: 'p.name ASC',
+    };
+    const orderBy = sortMap[req.query.sort] || 'p.created_at DESC';
+
+    const where = [];
+    const params = [];
+
+    if (search) {
+      where.push('(p.name LIKE ? OR p.sku LIKE ? OR c.name LIKE ? OR sc.name LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+    }
+    if (categoryId) {
+      where.push('p.category_id = ?');
+      params.push(categoryId);
+    }
+    if (subCategoryId) {
+      where.push('p.sub_category_id = ?');
+      params.push(subCategoryId);
+    }
+    if (featured) {
+      where.push('p.is_featured = 1');
+    }
+    if (activeOnly) {
+      where.push('p.is_active = 1');
+    }
+
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+
+    const [[countRow]] = await pool.query(
+      `SELECT COUNT(*) AS total
+       FROM products p
+       LEFT JOIN categories c ON p.category_id = c.id
+       LEFT JOIN sub_categories sc ON p.sub_category_id = sc.id
+       ${whereSql}`,
+      params
+    );
+
+    const [rows] = await pool.query(
+      `SELECT p.*, c.name AS category_name, sc.name AS sub_category_name
+       FROM products p
+       LEFT JOIN categories c ON p.category_id = c.id
+       LEFT JOIN sub_categories sc ON p.sub_category_id = sc.id
+       ${whereSql}
+       ORDER BY ${orderBy}
+       LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+
+    const enriched = await attachProductImages(rows);
+
+    res.json({
+      success: true,
+      data: enriched,
+      pagination: buildPaginationResponse(page, limit, countRow.total),
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat produk', error: err.message });
+  }
+});
+
+app.get('/api/products/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const isNumeric = /^\d+$/.test(id);
+    const [rows] = await pool.query(
+      `SELECT p.*, c.name AS category_name, sc.name AS sub_category_name
+       FROM products p
+       LEFT JOIN categories c ON p.category_id = c.id
+       LEFT JOIN sub_categories sc ON p.sub_category_id = sc.id
+       WHERE ${isNumeric ? 'p.id = ?' : 'p.slug = ?'}`,
+      [id]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Produk tidak ditemukan' });
+    }
+
+    const [enriched] = await attachProductImages(rows);
+    res.json({ success: true, data: enriched });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat detail produk', error: err.message });
+  }
+});
+
+app.post('/api/products', authenticateToken, requireAdmin, upload.array('images', 10), async (req, res) => {
+  const conn = await pool.getConnection();
+  try {
+    const {
+      category_id,
+      sub_category_id,
+      name,
+      sku,
+      price,
+      discount_price,
+      stock,
+      unit,
+      weight_gram,
+      description,
+      is_featured,
+      is_active,
+      primary_index,
+    } = req.body;
+
+    if (!category_id || !name || !price) {
+      return res.status(400).json({ success: false, message: 'Kategori, nama produk, dan harga wajib diisi' });
+    }
+
+    const cleanName = String(name).trim();
+    let slug = slugify(cleanName);
+    const [dup] = await conn.query('SELECT id FROM products WHERE slug = ?', [slug]);
+    if (dup.length > 0) slug = `${slug}-${Date.now().toString().slice(-4)}`;
+
+    await conn.beginTransaction();
+
+    const [result] = await conn.query(
+      `INSERT INTO products
+       (category_id, sub_category_id, name, slug, sku, price, discount_price, stock, unit, weight_gram, description, is_featured, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        Number(category_id),
+        sub_category_id ? Number(sub_category_id) : null,
+        cleanName,
+        slug,
+        sku ? String(sku).trim() : null,
+        Number(price),
+        discount_price && Number(discount_price) > 0 ? Number(discount_price) : null,
+        Number(stock || 0),
+        unit ? String(unit).trim() : 'Pcs',
+        Number(weight_gram || 500),
+        description || null,
+        Number(is_featured) ? 1 : 0,
+        is_active === undefined ? 1 : Number(is_active) ? 1 : 0,
+      ]
+    );
+
+    const productId = result.insertId;
+    const files = req.files || [];
+    const primaryIdx = Math.max(0, parseInt(primary_index, 10) || 0);
+
+    for (let i = 0; i < files.length; i += 1) {
+      const imageUrl = `/uploads/${files[i].filename}`;
+      const isPrimary = i === primaryIdx ? 1 : 0;
+      await conn.query(
+        'INSERT INTO product_images (product_id, image_url, is_primary, sort_order) VALUES (?, ?, ?, ?)',
+        [productId, imageUrl, isPrimary, i]
+      );
+    }
+
+    await conn.commit();
+
+    const [rows] = await pool.query(
+      `SELECT p.*, c.name AS category_name, sc.name AS sub_category_name
+       FROM products p
+       LEFT JOIN categories c ON p.category_id = c.id
+       LEFT JOIN sub_categories sc ON p.sub_category_id = sc.id
+       WHERE p.id = ?`,
+      [productId]
+    );
+    const [enriched] = await attachProductImages(rows);
+
+    res.status(201).json({ success: true, message: 'Produk berhasil ditambahkan', data: enriched });
+  } catch (err) {
+    await conn.rollback();
+    res.status(500).json({ success: false, message: 'Gagal menambahkan produk', error: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+app.put('/api/products/:id', authenticateToken, requireAdmin, upload.array('images', 10), async (req, res) => {
+  const conn = await pool.getConnection();
+  try {
+    const { id } = req.params;
+    const [existingRows] = await conn.query('SELECT * FROM products WHERE id = ?', [id]);
+    if (existingRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Produk tidak ditemukan' });
+    }
+    const existing = existingRows[0];
+
+    const {
+      category_id,
+      sub_category_id,
+      name,
+      sku,
+      price,
+      discount_price,
+      stock,
+      unit,
+      weight_gram,
+      description,
+      is_featured,
+      is_active,
+      deleted_image_ids,
+      primary_image_id,
+    } = req.body;
+
+    if (!category_id || !name || !price) {
+      return res.status(400).json({ success: false, message: 'Kategori, nama produk, dan harga wajib diisi' });
+    }
+
+    const cleanName = String(name).trim();
+    let slug = slugify(cleanName);
+    const [dup] = await conn.query('SELECT id FROM products WHERE slug = ? AND id != ?', [slug, id]);
+    if (dup.length > 0) slug = `${slug}-${id}`;
+
+    await conn.beginTransaction();
+
+    await conn.query(
+      `UPDATE products SET
+       category_id = ?, sub_category_id = ?, name = ?, slug = ?, sku = ?,
+       price = ?, discount_price = ?, stock = ?, unit = ?, weight_gram = ?,
+       description = ?, is_featured = ?, is_active = ?
+       WHERE id = ?`,
+      [
+        Number(category_id),
+        sub_category_id ? Number(sub_category_id) : null,
+        cleanName,
+        slug,
+        sku ? String(sku).trim() : null,
+        Number(price),
+        discount_price && Number(discount_price) > 0 ? Number(discount_price) : null,
+        Number(stock ?? existing.stock),
+        unit ? String(unit).trim() : existing.unit,
+        Number(weight_gram ?? existing.weight_gram),
+        description !== undefined ? description : existing.description,
+        is_featured !== undefined ? (Number(is_featured) ? 1 : 0) : existing.is_featured,
+        is_active !== undefined ? (Number(is_active) ? 1 : 0) : existing.is_active,
+        id,
+      ]
+    );
+
+    // Delete removed images
+    if (deleted_image_ids) {
+      let parsedIds = [];
+      try {
+        parsedIds = Array.isArray(deleted_image_ids) ? deleted_image_ids : JSON.parse(deleted_image_ids);
+      } catch {
+        parsedIds = String(deleted_image_ids).split(',').map((v) => Number(v.trim())).filter(Boolean);
+      }
+      if (parsedIds.length > 0) {
+        const placeholders = parsedIds.map(() => '?').join(',');
+        const [toDelete] = await conn.query(
+          `SELECT id, image_url FROM product_images WHERE product_id = ? AND id IN (${placeholders})`,
+          [id, ...parsedIds]
+        );
+        for (const img of toDelete) {
+          removeUploadedFile(img.image_url);
+        }
+        await conn.query(
+          `DELETE FROM product_images WHERE product_id = ? AND id IN (${placeholders})`,
+          [id, ...parsedIds]
+        );
+      }
+    }
+
+    // Add newly uploaded images
+    const files = req.files || [];
+    const [[maxSort]] = await conn.query(
+      'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM product_images WHERE product_id = ?',
+      [id]
+    );
+    let nextOrder = Number(maxSort.max_order) + 1;
+
+    for (let i = 0; i < files.length; i += 1) {
+      const imageUrl = `/uploads/${files[i].filename}`;
+      await conn.query(
+        'INSERT INTO product_images (product_id, image_url, is_primary, sort_order) VALUES (?, ?, 0, ?)',
+        [id, imageUrl, nextOrder + i]
+      );
+    }
+
+    // Update primary image
+    if (primary_image_id) {
+      await conn.query('UPDATE product_images SET is_primary = 0 WHERE product_id = ?', [id]);
+      await conn.query('UPDATE product_images SET is_primary = 1 WHERE id = ? AND product_id = ?', [
+        Number(primary_image_id),
+        id,
+      ]);
+    } else {
+      const [hasPrimary] = await conn.query(
+        'SELECT id FROM product_images WHERE product_id = ? AND is_primary = 1',
+        [id]
+      );
+      if (hasPrimary.length === 0) {
+        await conn.query(
+          'UPDATE product_images SET is_primary = 1 WHERE product_id = ? ORDER BY sort_order ASC, id ASC LIMIT 1',
+          [id]
+        );
+      }
+    }
+
+    await conn.commit();
+
+    const [rows] = await pool.query(
+      `SELECT p.*, c.name AS category_name, sc.name AS sub_category_name
+       FROM products p
+       LEFT JOIN categories c ON p.category_id = c.id
+       LEFT JOIN sub_categories sc ON p.sub_category_id = sc.id
+       WHERE p.id = ?`,
+      [id]
+    );
+    const [enriched] = await attachProductImages(rows);
+
+    res.json({ success: true, message: 'Produk berhasil diperbarui', data: enriched });
+  } catch (err) {
+    await conn.rollback();
+    res.status(500).json({ success: false, message: 'Gagal memperbarui produk', error: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+app.delete('/api/products/:id', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [rows] = await pool.query('SELECT id FROM products WHERE id = ?', [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Produk tidak ditemukan' });
+    }
+    const [imgs] = await pool.query('SELECT image_url FROM product_images WHERE product_id = ?', [id]);
+    for (const img of imgs) {
+      removeUploadedFile(img.image_url);
+    }
+    await pool.query('DELETE FROM products WHERE id = ?', [id]);
+    res.json({ success: true, message: 'Produk berhasil dihapus' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal menghapus produk', error: err.message });
+  }
+});
+
+// ==========================================================
+// Payment Accounts Routes (Bank Transfer & QRIS Upload)
+// ==========================================================
+app.get('/api/payment-accounts', async (req, res) => {
+  try {
+    const { page, limit, offset } = parsePagination(req.query);
+    const search = req.query.search ? String(req.query.search).trim() : '';
+    const type = req.query.type ? String(req.query.type).trim() : '';
+    const activeOnly = req.query.active_only === 'true' || req.query.active_only === '1';
+
+    const sortMap = {
+      newest: 'created_at DESC',
+      oldest: 'created_at ASC',
+      name_asc: 'bank_name ASC',
+    };
+    const orderBy = sortMap[req.query.sort] || 'id ASC';
+
+    const where = [];
+    const params = [];
+
+    if (search) {
+      where.push('(bank_name LIKE ? OR account_number LIKE ? OR account_holder LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    }
+    if (type) {
+      where.push('type = ?');
+      params.push(type);
+    }
+    if (activeOnly) {
+      where.push('is_active = 1');
+    }
+
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const [[countRow]] = await pool.query(`SELECT COUNT(*) AS total FROM payment_accounts ${whereSql}`, params);
+    const [rows] = await pool.query(
+      `SELECT * FROM payment_accounts ${whereSql} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+
+    res.json({
+      success: true,
+      data: rows,
+      pagination: buildPaginationResponse(page, limit, countRow.total),
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat rekening pembayaran', error: err.message });
+  }
+});
+
+app.post('/api/payment-accounts', authenticateToken, requireAdmin, upload.single('qris_image'), async (req, res) => {
+  try {
+    const { type, bank_name, account_number, account_holder, notes, is_active } = req.body;
+    const payType = type === 'qris' ? 'qris' : 'bank_transfer';
+
+    if (!bank_name || !String(bank_name).trim()) {
+      return res.status(400).json({ success: false, message: 'Nama bank atau QRIS wajib diisi' });
+    }
+    if (payType === 'bank_transfer' && (!account_number || !account_holder)) {
+      return res.status(400).json({ success: false, message: 'Nomor rekening dan nama pemilik wajib diisi' });
+    }
+    if (payType === 'qris' && !req.file) {
+      return res.status(400).json({ success: false, message: 'Gambar QRIS wajib diunggah untuk metode QRIS' });
+    }
+
+    const qrisImageUrl = req.file ? `/uploads/${req.file.filename}` : null;
+    const active = is_active === undefined ? 1 : Number(is_active) ? 1 : 0;
+
+    const [result] = await pool.query(
+      `INSERT INTO payment_accounts (type, bank_name, account_number, account_holder, qris_image_url, notes, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        payType,
+        String(bank_name).trim(),
+        account_number ? String(account_number).trim() : null,
+        account_holder ? String(account_holder).trim() : null,
+        qrisImageUrl,
+        notes ? String(notes).trim() : null,
+        active,
+      ]
+    );
+
+    const [rows] = await pool.query('SELECT * FROM payment_accounts WHERE id = ?', [result.insertId]);
+    res.status(201).json({ success: true, message: 'Rekening pembayaran berhasil ditambahkan', data: rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal menambahkan rekening pembayaran', error: err.message });
+  }
+});
+
+app.put('/api/payment-accounts/:id', authenticateToken, requireAdmin, upload.single('qris_image'), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [existingRows] = await pool.query('SELECT * FROM payment_accounts WHERE id = ?', [id]);
+    if (existingRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Rekening pembayaran tidak ditemukan' });
+    }
+    const existing = existingRows[0];
+
+    const { type, bank_name, account_number, account_holder, notes, is_active } = req.body;
+    const payType = type ? (type === 'qris' ? 'qris' : 'bank_transfer') : existing.type;
+
+    if (!bank_name || !String(bank_name).trim()) {
+      return res.status(400).json({ success: false, message: 'Nama bank atau QRIS wajib diisi' });
+    }
+
+    let qrisImageUrl = existing.qris_image_url;
+    if (req.file) {
+      removeUploadedFile(existing.qris_image_url);
+      qrisImageUrl = `/uploads/${req.file.filename}`;
+    }
+
+    if (payType === 'qris' && !qrisImageUrl) {
+      return res.status(400).json({ success: false, message: 'Gambar QRIS wajib diunggah untuk metode QRIS' });
+    }
+
+    const active = is_active === undefined ? existing.is_active : Number(is_active) ? 1 : 0;
+
+    await pool.query(
+      `UPDATE payment_accounts
+       SET type = ?, bank_name = ?, account_number = ?, account_holder = ?, qris_image_url = ?, notes = ?, is_active = ?
+       WHERE id = ?`,
+      [
+        payType,
+        String(bank_name).trim(),
+        account_number !== undefined ? account_number : existing.account_number,
+        account_holder !== undefined ? account_holder : existing.account_holder,
+        qrisImageUrl,
+        notes !== undefined ? notes : existing.notes,
+        active,
+        id,
+      ]
+    );
+
+    const [rows] = await pool.query('SELECT * FROM payment_accounts WHERE id = ?', [id]);
+    res.json({ success: true, message: 'Rekening pembayaran berhasil diperbarui', data: rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memperbarui rekening pembayaran', error: err.message });
+  }
+});
+
+app.delete('/api/payment-accounts/:id', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [rows] = await pool.query('SELECT * FROM payment_accounts WHERE id = ?', [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Rekening pembayaran tidak ditemukan' });
+    }
+    removeUploadedFile(rows[0].qris_image_url);
+    await pool.query('DELETE FROM payment_accounts WHERE id = ?', [id]);
+    res.json({ success: true, message: 'Rekening pembayaran berhasil dihapus' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal menghapus rekening pembayaran', error: err.message });
+  }
+});
+
+// ==========================================================
+// Orders Routes
+// ==========================================================
+app.get('/api/orders', authenticateToken, async (req, res) => {
+  try {
+    const { page, limit, offset } = parsePagination(req.query);
+    const search = req.query.search ? String(req.query.search).trim() : '';
+    const status = req.query.status ? String(req.query.status).trim() : '';
+
+    const sortMap = {
+      newest: 'o.created_at DESC',
+      oldest: 'o.created_at ASC',
+      total_desc: 'o.total_amount DESC',
+    };
+    const orderBy = sortMap[req.query.sort] || 'o.created_at DESC';
+
+    const where = [];
+    const params = [];
+
+    if (req.user.role !== 'admin') {
+      where.push('o.user_id = ?');
+      params.push(req.user.id);
+    }
+    if (search) {
+      where.push('(o.order_code LIKE ? OR o.recipient_name LIKE ? OR o.recipient_phone LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    }
+    if (status) {
+      where.push('o.status = ?');
+      params.push(status);
+    }
+
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const [[countRow]] = await pool.query(`SELECT COUNT(*) AS total FROM orders o ${whereSql}`, params);
+
+    const [orders] = await pool.query(
+      `SELECT o.*, u.name AS buyer_name, u.email AS buyer_email
+       FROM orders o
+       LEFT JOIN users u ON o.user_id = u.id
+       ${whereSql}
+       ORDER BY ${orderBy}
+       LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+
+    if (orders.length > 0) {
+      const orderIds = orders.map((o) => o.id);
+      const placeholders = orderIds.map(() => '?').join(',');
+      const [items] = await pool.query(
+        `SELECT * FROM order_items WHERE order_id IN (${placeholders})`,
+        orderIds
+      );
+      const itemMap = {};
+      for (const item of items) {
+        if (!itemMap[item.order_id]) itemMap[item.order_id] = [];
+        itemMap[item.order_id].push({
+          ...item,
+          price: Number(item.price),
+          subtotal: Number(item.subtotal),
+        });
+      }
+      for (const o of orders) {
+        o.subtotal = Number(o.subtotal);
+        o.shipping_cost = Number(o.shipping_cost);
+        o.total_amount = Number(o.total_amount);
+        o.items = itemMap[o.id] || [];
+      }
+    }
+
+    res.json({
+      success: true,
+      data: orders,
+      pagination: buildPaginationResponse(page, limit, countRow.total),
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat pesanan', error: err.message });
+  }
+});
+
+app.get('/api/orders/:id', authenticateToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [rows] = await pool.query(
+      `SELECT o.*, u.name AS buyer_name, u.email AS buyer_email
+       FROM orders o
+       LEFT JOIN users u ON o.user_id = u.id
+       WHERE o.id = ?`,
+      [id]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan' });
+    }
+    const order = rows[0];
+    if (req.user.role !== 'admin' && order.user_id !== req.user.id) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak' });
+    }
+
+    const [items] = await pool.query('SELECT * FROM order_items WHERE order_id = ?', [id]);
+    order.subtotal = Number(order.subtotal);
+    order.shipping_cost = Number(order.shipping_cost);
+    order.total_amount = Number(order.total_amount);
+    order.items = items.map((it) => ({
+      ...it,
+      price: Number(it.price),
+      subtotal: Number(it.subtotal),
+    }));
+
+    res.json({ success: true, data: order });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat detail pesanan', error: err.message });
+  }
+});
+
+app.post('/api/orders', authenticateToken, async (req, res) => {
+  const conn = await pool.getConnection();
+  try {
+    const { payment_account_id, recipient_name, recipient_phone, shipping_address, notes, items } = req.body;
+
+    if (!payment_account_id || !recipient_name || !recipient_phone || !shipping_address) {
+      return res.status(400).json({ success: false, message: 'Data penerima, alamat, dan metode pembayaran wajib diisi' });
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ success: false, message: 'Keranjang belanja kosong' });
+    }
+
+    const [payRows] = await conn.query('SELECT * FROM payment_accounts WHERE id = ? AND is_active = 1', [
+      Number(payment_account_id),
+    ]);
+    if (payRows.length === 0) {
+      return res.status(400).json({ success: false, message: 'Metode pembayaran tidak valid atau nonaktif' });
+    }
+    const payAccount = payRows[0];
+
+    await conn.beginTransaction();
+
+    let subtotal = 0;
+    const preparedItems = [];
+
+    for (const item of items) {
+      const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
+      const [prodRows] = await conn.query('SELECT * FROM products WHERE id = ? FOR UPDATE', [Number(item.product_id)]);
+      if (prodRows.length === 0) {
+        await conn.rollback();
+        return res.status(404).json({ success: false, message: `Produk ID ${item.product_id} tidak ditemukan` });
+      }
+      const prod = prodRows[0];
+      if (prod.stock < qty) {
+        await conn.rollback();
+        return res.status(400).json({
+          success: false,
+          message: `Stok "${prod.name}" tidak mencukupi (tersedia: ${prod.stock})`,
+        });
+      }
+
+      const [imgRows] = await conn.query(
+        'SELECT image_url FROM product_images WHERE product_id = ? ORDER BY is_primary DESC, sort_order ASC LIMIT 1',
+        [prod.id]
+      );
+      const unitPrice = prod.discount_price !== null && Number(prod.discount_price) > 0
+        ? Number(prod.discount_price)
+        : Number(prod.price);
+      const lineSubtotal = unitPrice * qty;
+      subtotal += lineSubtotal;
+
+      preparedItems.push({
+        product_id: prod.id,
+        product_name: prod.name,
+        product_image: imgRows.length > 0 ? imgRows[0].image_url : null,
+        unit: prod.unit,
+        price: unitPrice,
+        quantity: qty,
+        subtotal: lineSubtotal,
+      });
+
+      await conn.query('UPDATE products SET stock = stock - ?, sold_count = sold_count + ? WHERE id = ?', [
+        qty,
+        qty,
+        prod.id,
+      ]);
+    }
+
+    const shippingCost = subtotal >= 300000 ? 0 : 15000;
+    const totalAmount = subtotal + shippingCost;
+    const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const orderCode = `MT-${datePart}-${Math.floor(100 + Math.random() * 900)}`;
+
+    const [orderResult] = await conn.query(
+      `INSERT INTO orders
+       (order_code, user_id, payment_account_id, payment_type, payment_bank_name, payment_account_number,
+        payment_account_holder, payment_qris_image_url, recipient_name, recipient_phone, shipping_address,
+        notes, subtotal, shipping_cost, total_amount, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+      [
+        orderCode,
+        req.user.id,
+        payAccount.id,
+        payAccount.type,
+        payAccount.bank_name,
+        payAccount.account_number,
+        payAccount.account_holder,
+        payAccount.qris_image_url,
+        String(recipient_name).trim(),
+        String(recipient_phone).trim(),
+        String(shipping_address).trim(),
+        notes ? String(notes).trim() : null,
+        subtotal,
+        shippingCost,
+        totalAmount,
+      ]
+    );
+
+    const orderId = orderResult.insertId;
+    for (const pi of preparedItems) {
+      await conn.query(
+        `INSERT INTO order_items (order_id, product_id, product_name, product_image, unit, price, quantity, subtotal)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [orderId, pi.product_id, pi.product_name, pi.product_image, pi.unit, pi.price, pi.quantity, pi.subtotal]
+      );
+    }
+
+    await conn.commit();
+
+    const [createdRows] = await pool.query('SELECT * FROM orders WHERE id = ?', [orderId]);
+    res.status(201).json({
+      success: true,
+      message: 'Pesanan berhasil dibuat',
+      data: { ...createdRows[0], items: preparedItems },
+    });
+  } catch (err) {
+    await conn.rollback();
+    res.status(500).json({ success: false, message: 'Gagal membuat pesanan', error: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+app.post(
+  '/api/orders/:id/payment-proof',
+  authenticateToken,
+  upload.single('payment_proof'),
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      const [rows] = await pool.query('SELECT * FROM orders WHERE id = ?', [id]);
+      if (rows.length === 0) {
+        return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan' });
+      }
+      const order = rows[0];
+      if (req.user.role !== 'admin' && order.user_id !== req.user.id) {
+        return res.status(403).json({ success: false, message: 'Akses ditolak' });
+      }
+      if (!req.file) {
+        return res.status(400).json({ success: false, message: 'File bukti pembayaran wajib diunggah' });
+      }
+
+      removeUploadedFile(order.payment_proof_url);
+      const proofUrl = `/uploads/${req.file.filename}`;
+      const nextStatus = order.status === 'pending' ? 'waiting_verification' : order.status;
+
+      await pool.query('UPDATE orders SET payment_proof_url = ?, status = ? WHERE id = ?', [
+        proofUrl,
+        nextStatus,
+        id,
+      ]);
+
+      const [updated] = await pool.query('SELECT * FROM orders WHERE id = ?', [id]);
+      res.json({ success: true, message: 'Bukti pembayaran berhasil diunggah', data: updated[0] });
+    } catch (err) {
+      res.status(500).json({ success: false, message: 'Gagal mengunggah bukti pembayaran', error: err.message });
+    }
+  }
+);
+
+app.patch('/api/orders/:id/status', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+    const allowed = ['pending', 'waiting_verification', 'paid', 'processing', 'shipped', 'completed', 'cancelled'];
+    if (!allowed.includes(status)) {
+      return res.status(400).json({ success: false, message: 'Status pesanan tidak valid' });
+    }
+
+    const [rows] = await pool.query('SELECT id FROM orders WHERE id = ?', [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan' });
+    }
+
+    await pool.query('UPDATE orders SET status = ? WHERE id = ?', [status, id]);
+    const [updated] = await pool.query('SELECT * FROM orders WHERE id = ?', [id]);
+    res.json({ success: true, message: 'Status pesanan diperbarui', data: updated[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memperbarui status pesanan', error: err.message });
+  }
+});
+
+// ==========================================================
+// Admin Dashboard Stats
+// ==========================================================
+app.get('/api/admin/stats', authenticateToken, requireAdmin, async (_req, res) => {
+  try {
+    const [[prodCount]] = await pool.query('SELECT COUNT(*) AS total FROM products');
+    const [[catCount]] = await pool.query('SELECT COUNT(*) AS total FROM categories');
+    const [[subCatCount]] = await pool.query('SELECT COUNT(*) AS total FROM sub_categories');
+    const [[orderCount]] = await pool.query('SELECT COUNT(*) AS total FROM orders');
+    const [[pendingCount]] = await pool.query(
+      "SELECT COUNT(*) AS total FROM orders WHERE status IN ('pending', 'waiting_verification')"
+    );
+    const [[revenueRow]] = await pool.query(
+      "SELECT COALESCE(SUM(total_amount), 0) AS total FROM orders WHERE status IN ('paid', 'processing', 'shipped', 'completed')"
+    );
+    const [recentOrders] = await pool.query(
+      `SELECT o.id, o.order_code, o.recipient_name, o.total_amount, o.status, o.created_at
+       FROM orders o ORDER BY o.created_at DESC LIMIT 5`
+    );
+
+    res.json({
+      success: true,
+      data: {
+        total_products: prodCount.total,
+        total_categories: catCount.total,
+        total_sub_categories: subCatCount.total,
+        total_orders: orderCount.total,
+        pending_orders: pendingCount.total,
+        total_revenue: Number(revenueRow.total),
+        recent_orders: recentOrders.map((o) => ({ ...o, total_amount: Number(o.total_amount) })),
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat statistik', error: err.message });
+  }
+});
+
+// ==========================================================
+// Banners Routes
+// ==========================================================
+const ensureBannersTable = async () => {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS banners (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+      title VARCHAR(160) NOT NULL,
+      subtitle VARCHAR(255) DEFAULT NULL,
+      image_url VARCHAR(255) NOT NULL,
+      link_url VARCHAR(255) DEFAULT NULL,
+      sort_order INT NOT NULL DEFAULT 0,
+      is_active TINYINT(1) NOT NULL DEFAULT 1,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+};
+
+app.get('/api/banners', async (req, res) => {
+  try {
+    await ensureBannersTable();
+    const { page, limit, offset } = parsePagination(req.query);
+    const search = req.query.search ? String(req.query.search).trim() : '';
+    const activeOnly = req.query.active_only === 'true' || req.query.active_only === '1';
+
+    const sortMap = {
+      order_asc: 'sort_order ASC, id DESC',
+      newest: 'created_at DESC',
+      oldest: 'created_at ASC',
+    };
+    const orderBy = sortMap[req.query.sort] || 'sort_order ASC, id DESC';
+
+    const where = [];
+    const params = [];
+
+    if (search) {
+      where.push('(title LIKE ? OR subtitle LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`);
+    }
+    if (activeOnly) {
+      where.push('is_active = 1');
+    }
+
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const [[countRow]] = await pool.query(`SELECT COUNT(*) AS total FROM banners ${whereSql}`, params);
+    const [rows] = await pool.query(
+      `SELECT * FROM banners ${whereSql} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+
+    res.json({
+      success: true,
+      data: rows,
+      pagination: buildPaginationResponse(page, limit, countRow.total),
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat banner', error: err.message });
+  }
+});
+
+app.post('/api/banners', authenticateToken, requireAdmin, upload.single('image'), async (req, res) => {
+  try {
+    await ensureBannersTable();
+    const { title, subtitle, link_url, sort_order, is_active } = req.body;
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({ success: false, message: 'Judul banner wajib diisi' });
+    }
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'Gambar banner wajib diunggah' });
+    }
+
+    const imageUrl = `/uploads/${req.file.filename}`;
+    const active = is_active === undefined ? 1 : Number(is_active) ? 1 : 0;
+
+    const [result] = await pool.query(
+      'INSERT INTO banners (title, subtitle, image_url, link_url, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?)',
+      [
+        String(title).trim(),
+        subtitle ? String(subtitle).trim() : null,
+        imageUrl,
+        link_url ? String(link_url).trim() : null,
+        Number(sort_order || 0),
+        active,
+      ]
+    );
+
+    const [rows] = await pool.query('SELECT * FROM banners WHERE id = ?', [result.insertId]);
+    res.status(201).json({ success: true, message: 'Banner berhasil ditambahkan', data: rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal menambahkan banner', error: err.message });
+  }
+});
+
+app.put('/api/banners/:id', authenticateToken, requireAdmin, upload.single('image'), async (req, res) => {
+  try {
+    await ensureBannersTable();
+    const { id } = req.params;
+    const [existingRows] = await pool.query('SELECT * FROM banners WHERE id = ?', [id]);
+    if (existingRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Banner tidak ditemukan' });
+    }
+    const existing = existingRows[0];
+
+    const { title, subtitle, link_url, sort_order, is_active } = req.body;
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({ success: false, message: 'Judul banner wajib diisi' });
+    }
+
+    let imageUrl = existing.image_url;
+    if (req.file) {
+      removeUploadedFile(existing.image_url);
+      imageUrl = `/uploads/${req.file.filename}`;
+    }
+
+    const active = is_active === undefined ? existing.is_active : Number(is_active) ? 1 : 0;
+
+    await pool.query(
+      'UPDATE banners SET title = ?, subtitle = ?, image_url = ?, link_url = ?, sort_order = ?, is_active = ? WHERE id = ?',
+      [
+        String(title).trim(),
+        subtitle !== undefined ? (subtitle ? String(subtitle).trim() : null) : existing.subtitle,
+        imageUrl,
+        link_url !== undefined ? (link_url ? String(link_url).trim() : null) : existing.link_url,
+        sort_order !== undefined ? Number(sort_order || 0) : existing.sort_order,
+        active,
+        id,
+      ]
+    );
+
+    const [rows] = await pool.query('SELECT * FROM banners WHERE id = ?', [id]);
+    res.json({ success: true, message: 'Banner berhasil diperbarui', data: rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memperbarui banner', error: err.message });
+  }
+});
+
+app.delete('/api/banners/:id', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    await ensureBannersTable();
+    const { id } = req.params;
+    const [rows] = await pool.query('SELECT * FROM banners WHERE id = ?', [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Banner tidak ditemukan' });
+    }
+    removeUploadedFile(rows[0].image_url);
+    await pool.query('DELETE FROM banners WHERE id = ?', [id]);
+    res.json({ success: true, message: 'Banner berhasil dihapus' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal menghapus banner', error: err.message });
+  }
+});
+
+// ==========================================================
+// Store Settings Routes
+// ==========================================================
+const ensureSettingsTable = async () => {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS store_settings (
+      id TINYINT UNSIGNED NOT NULL DEFAULT 1,
+      store_name VARCHAR(120) NOT NULL DEFAULT 'UD. Maha Tani',
+      tagline VARCHAR(180) DEFAULT 'Toko Obat & Pupuk Pertanian • Sejak 2019',
+      address TEXT DEFAULT NULL,
+      phone VARCHAR(40) DEFAULT NULL,
+      instagram_url VARCHAR(255) DEFAULT NULL,
+      tiktok_url VARCHAR(255) DEFAULT NULL,
+      facebook_url VARCHAR(255) DEFAULT NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+  await pool.query(
+    `INSERT IGNORE INTO store_settings (id, store_name, tagline, address, phone)
+     VALUES (1, 'UD. Maha Tani', 'Toko Obat & Pupuk Pertanian • Sejak 2019', 'Jl. Raya Siwatu, Wonotunggal, Kab. Batang, Jawa Tengah', '081229001234')`
+  );
+};
+
+app.get('/api/settings', async (_req, res) => {
+  try {
+    await ensureSettingsTable();
+    const [rows] = await pool.query('SELECT * FROM store_settings WHERE id = 1');
+    res.json({ success: true, data: rows[0] || null });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat pengaturan toko', error: err.message });
+  }
+});
+
+app.put('/api/settings', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    await ensureSettingsTable();
+    const { store_name, tagline, address, phone, instagram_url, tiktok_url, facebook_url } = req.body;
+    if (!store_name || !String(store_name).trim()) {
+      return res.status(400).json({ success: false, message: 'Nama toko wajib diisi' });
+    }
+
+    await pool.query(
+      `UPDATE store_settings
+       SET store_name = ?, tagline = ?, address = ?, phone = ?, instagram_url = ?, tiktok_url = ?, facebook_url = ?
+       WHERE id = 1`,
+      [
+        String(store_name).trim(),
+        tagline ? String(tagline).trim() : null,
+        address ? String(address).trim() : null,
+        phone ? String(phone).trim() : null,
+        instagram_url ? String(instagram_url).trim() : null,
+        tiktok_url ? String(tiktok_url).trim() : null,
+        facebook_url ? String(facebook_url).trim() : null,
+      ]
+    );
+
+    const [rows] = await pool.query('SELECT * FROM store_settings WHERE id = 1');
+    res.json({ success: true, message: 'Pengaturan toko berhasil disimpan', data: rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal menyimpan pengaturan toko', error: err.message });
+  }
+});
+
+// Global Error Handler (including Multer errors)
+app.use((err, _req, res, _next) => {
+  if (err instanceof multer.MulterError) {
+    return res.status(400).json({ success: false, message: `Upload error: ${err.message}` });
+  }
+  return res.status(500).json({ success: false, message: err.message || 'Internal Server Error' });
+});
+
+app.listen(PORT, () => {
+  console.log(`UD. Maha Tani API listening on http://localhost:${PORT}`);
+});

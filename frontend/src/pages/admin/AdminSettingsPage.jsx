@@ -1,0 +1,205 @@
+import { useState, useEffect } from 'react';
+import toast from 'react-hot-toast';
+import { Save, Loader2, Store, MapPin, Share2 } from 'lucide-react';
+import { API_ENDPOINTS } from '@/utils/endpoints';
+import { requestGet, requestPut, getErrorMessage } from '@/utils/request';
+import AdminLayout from '@/components/AdminLayout';
+import { LoadingSpinner } from '@/components/LoadingState';
+
+export default function AdminSettingsPage() {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const [storeName, setStoreName] = useState('UD. Maha Tani');
+  const [tagline, setTagline] = useState('');
+  const [address, setAddress] = useState('');
+  const [phone, setPhone] = useState('');
+  const [instagramUrl, setInstagramUrl] = useState('');
+  const [tiktokUrl, setTiktokUrl] = useState('');
+  const [facebookUrl, setFacebookUrl] = useState('');
+
+  useEffect(() => {
+    const loadSettings = async () => {
+      try {
+        const res = await requestGet(API_ENDPOINTS.SETTINGS.GET);
+        const s = res.data;
+        if (s) {
+          setStoreName(s.store_name || 'UD. Maha Tani');
+          setTagline(s.tagline || '');
+          setAddress(s.address || '');
+          setPhone(s.phone || '');
+          setInstagramUrl(s.instagram_url || '');
+          setTiktokUrl(s.tiktok_url || '');
+          setFacebookUrl(s.facebook_url || '');
+        }
+      } catch (err) {
+        toast.error(getErrorMessage(err));
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadSettings();
+  }, []);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!storeName.trim()) {
+      toast.error('Nama toko wajib diisi');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await requestPut(API_ENDPOINTS.SETTINGS.UPDATE, {
+        store_name: storeName.trim(),
+        tagline: tagline.trim(),
+        address: address.trim(),
+        phone: phone.trim(),
+        instagram_url: instagramUrl.trim(),
+        tiktok_url: tiktokUrl.trim(),
+        facebook_url: facebookUrl.trim(),
+      });
+      toast.success('Pengaturan toko berhasil disimpan');
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <AdminLayout title="Pengaturan Toko">
+      {loading ? (
+        <LoadingSpinner text="Memuat pengaturan toko..." />
+      ) : (
+        <form onSubmit={handleSubmit} className="max-w-3xl space-y-5">
+          {/* Info Toko & Alamat */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-4">
+            <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
+              <Store className="w-5 h-5 text-brand-700" />
+              <h2 className="text-base font-bold text-slate-900">Informasi Toko</h2>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Nama Toko *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={storeName}
+                  onChange={(e) => setStoreName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  No. WhatsApp / Telepon
+                </label>
+                <input
+                  type="text"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="081229001234"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Tagline (Tampil di Header)
+              </label>
+              <input
+                type="text"
+                value={tagline}
+                onChange={(e) => setTagline(e.target.value)}
+                placeholder="Toko Obat & Pupuk Pertanian • Sejak 2019"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
+              />
+            </div>
+
+            <div>
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 mb-1">
+                <MapPin className="w-3.5 h-3.5 text-brand-700" />
+                Alamat Toko (Tampil di Header &amp; Footer)
+              </label>
+              <textarea
+                rows={3}
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Jl. Raya Siwatu, Wonotunggal, Kab. Batang, Jawa Tengah"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
+              />
+            </div>
+          </div>
+
+          {/* Media Sosial (Opsional) */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-4">
+            <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
+              <Share2 className="w-5 h-5 text-brand-700" />
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Media Sosial (Opsional)</h2>
+                <p className="text-xs text-slate-500">
+                  Kosongkan jika tidak ingin ditampilkan di footer.
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Link Instagram
+              </label>
+              <input
+                type="url"
+                value={instagramUrl}
+                onChange={(e) => setInstagramUrl(e.target.value)}
+                placeholder="https://instagram.com/mahatani"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Link TikTok
+              </label>
+              <input
+                type="url"
+                value={tiktokUrl}
+                onChange={(e) => setTiktokUrl(e.target.value)}
+                placeholder="https://tiktok.com/@mahatani"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Link Facebook
+              </label>
+              <input
+                type="url"
+                value={facebookUrl}
+                onChange={(e) => setFacebookUrl(e.target.value)}
+                placeholder="https://facebook.com/mahatani"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-sm font-bold disabled:opacity-60 transition-colors"
+            >
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              Simpan Pengaturan
+            </button>
+          </div>
+        </form>
+      )}
+    </AdminLayout>
+  );
+}

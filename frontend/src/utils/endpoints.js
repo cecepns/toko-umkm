@@ -1,0 +1,51 @@
+export const API_ENDPOINTS = {
+  AUTH: {
+    LOGIN: '/auth/login',
+    REGISTER: '/auth/register',
+    PROFILE: '/auth/profile',
+  },
+  CATEGORIES: {
+    LIST: '/categories',
+    CREATE: '/categories',
+    DETAIL: (id) => `/categories/${id}`,
+    UPDATE: (id) => `/categories/${id}`,
+    DELETE: (id) => `/categories/${id}`,
+  },
+  SUB_CATEGORIES: {
+    LIST: '/sub-categories',
+    CREATE: '/sub-categories',
+    UPDATE: (id) => `/sub-categories/${id}`,
+    DELETE: (id) => `/sub-categories/${id}`,
+  },
+  PRODUCTS: {
+    LIST: '/products',
+    CREATE: '/products',
+    DETAIL: (id) => `/products/${id}`,
+    UPDATE: (id) => `/products/${id}`,
+    DELETE: (id) => `/products/${id}`,
+  },
+  PAYMENT_ACCOUNTS: {
+    LIST: '/payment-accounts',
+    CREATE: '/payment-accounts',
+    UPDATE: (id) => `/payment-accounts/${id}`,
+    DELETE: (id) => `/payment-accounts/${id}`,
+  },
+  BANNERS: {
+    LIST: '/banners',
+    DETAIL: (id) => `/banners/${id}`,
+  },
+  ORDERS: {
+    LIST: '/orders',
+    CREATE: '/orders',
+    DETAIL: (id) => `/orders/${id}`,
+    PAYMENT_PROOF: (id) => `/orders/${id}/payment-proof`,
+    UPDATE_STATUS: (id) => `/orders/${id}/status`,
+  },
+  ADMIN: {
+    STATS: '/admin/stats',
+  },
+  SETTINGS: {
+    GET: '/settings',
+    UPDATE: '/settings',
+  },
+};
