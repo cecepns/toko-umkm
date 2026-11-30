@@ -1,11 +1,17 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { Download } from 'lucide-react';
+import { X } from 'lucide-react';
+
+const DISMISS_KEY = 'mahatani_pwa_dismissed';
 
 export default function InstallPwaButton() {
   const [deferredPrompt, setDeferredPrompt] = useState(() =>
     typeof window !== 'undefined' ? window.__pwaInstallPrompt || null : null
   );
+  const [dismissed, setDismissed] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return sessionStorage.getItem(DISMISS_KEY) === '1';
+  });
   const [installed, setInstalled] = useState(() => {
     if (typeof window === 'undefined') return false;
     return (
@@ -45,7 +51,7 @@ export default function InstallPwaButton() {
     };
   }, []);
 
-  if (installed || !deferredPrompt) {
+  if (installed || dismissed || !deferredPrompt) {
     return null;
   }
 
@@ -59,14 +65,33 @@ export default function InstallPwaButton() {
     }
   };
 
+  const handleDismiss = () => {
+    sessionStorage.setItem(DISMISS_KEY, '1');
+    setDismissed(true);
+  };
+
   return (
-    <button
-      type="button"
-      onClick={handleInstallClick}
-      className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-50 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-brand-700 hover:bg-brand-800 active:scale-95 text-white text-xs sm:text-sm font-bold shadow-lg shadow-brand-900/25 border border-brand-600 transition-all"
-    >
-      <Download className="w-4 h-4 shrink-0" />
-      <span>Install Aplikasi</span>
-    </button>
+    <div className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-50 inline-flex items-center rounded-full bg-brand-700 text-white shadow-lg shadow-brand-900/25 border border-brand-600 overflow-hidden">
+      <button
+        type="button"
+        onClick={handleInstallClick}
+        className="inline-flex items-center gap-2 pl-2.5 pr-3 py-2 hover:bg-brand-800 active:scale-95 text-xs sm:text-sm font-bold transition-all"
+      >
+        <img
+          src="/logo.png"
+          alt="UD. Maha Tani"
+          className="w-6 h-6 object-contain shrink-0 bg-white rounded-full p-0.5"
+        />
+        <span>Install Aplikasi</span>
+      </button>
+      <button
+        type="button"
+        onClick={handleDismiss}
+        aria-label="Tutup tombol install"
+        className="p-2 pr-2.5 border-l border-brand-600/80 hover:bg-brand-800 text-brand-100 hover:text-white transition-colors"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </div>
   );
 }
