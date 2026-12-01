@@ -68,18 +68,16 @@ export default function AuthPage() {
             <button
               type="button"
               onClick={() => setMode('login')}
-              className={`py-2 rounded-lg text-xs sm:text-sm font-bold transition-colors ${
-                mode === 'login' ? 'bg-white text-brand-800 shadow-xs' : 'text-slate-500'
-              }`}
+              className={`py-2 rounded-lg text-xs sm:text-sm font-bold transition-colors ${mode === 'login' ? 'bg-white text-brand-800 shadow-xs' : 'text-slate-500'
+                }`}
             >
               Masuk
             </button>
             <button
               type="button"
               onClick={() => setMode('register')}
-              className={`py-2 rounded-lg text-xs sm:text-sm font-bold transition-colors ${
-                mode === 'register' ? 'bg-white text-brand-800 shadow-xs' : 'text-slate-500'
-              }`}
+              className={`py-2 rounded-lg text-xs sm:text-sm font-bold transition-colors ${mode === 'register' ? 'bg-white text-brand-800 shadow-xs' : 'text-slate-500'
+                }`}
             >
               Daftar
             </button>
@@ -177,33 +175,7 @@ export default function AuthPage() {
             </button>
           </form>
 
-          {mode === 'login' && (
-            <div className="pt-3 border-t border-slate-100 space-y-2">
-              <p className="text-[11px] font-semibold text-slate-500 text-center">Akun Demo:</p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail('admin@mahatani.id');
-                    setPassword('admin123');
-                  }}
-                  className="py-1.5 px-2 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-800 text-[11px] font-semibold"
-                >
-                  Isi Akun Admin
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail('budi@petani.id');
-                    setPassword('pembeli123');
-                  }}
-                  className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold"
-                >
-                  Isi Akun Pembeli
-                </button>
-              </div>
-            </div>
-          )}
+
         </div>
       </div>
     </BuyerLayout>
