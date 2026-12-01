@@ -20,6 +20,7 @@ import BuyerLayout from '@/components/BuyerLayout';
 import AppSelect from '@/components/AppSelect';
 import Modal from '@/components/Modal';
 import Pagination from '@/components/Pagination';
+import SafeImage from '@/components/SafeImage';
 import { LoadingSpinner, EmptyState } from '@/components/LoadingState';
 
 const STATUS_OPTIONS = [
@@ -183,14 +184,13 @@ export default function OrdersPage() {
                     {(order.items || []).slice(0, 2).map((item) => (
                       <div key={item.id} className="flex items-center justify-between gap-3 text-sm">
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-11 h-11 rounded-lg bg-slate-50 border border-slate-100 overflow-hidden shrink-0">
-                            {item.product_image && (
-                              <img
-                                src={resolveAssetUrl(item.product_image)}
-                                alt={item.product_name}
-                                className="w-full h-full object-cover"
-                              />
-                            )}
+                          <div className="w-11 h-11 rounded-lg bg-slate-100 border border-slate-200/60 overflow-hidden shrink-0 flex items-center justify-center">
+                            <SafeImage
+                              src={item.product_image ? resolveAssetUrl(item.product_image) : ''}
+                              alt={item.product_name}
+                              className="w-full h-full object-cover"
+                              fallbackClassName="w-4 h-4 text-slate-300"
+                            />
                           </div>
                           <div className="min-w-0">
                             <p className="font-semibold text-slate-800 truncate">{item.product_name}</p>

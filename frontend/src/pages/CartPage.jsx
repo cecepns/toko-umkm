@@ -4,6 +4,7 @@ import { useCart } from '@/context/CartContext';
 import { resolveAssetUrl } from '@/utils/api';
 import { formatRupiah } from '@/utils/format';
 import BuyerLayout from '@/components/BuyerLayout';
+import SafeImage from '@/components/SafeImage';
 import { EmptyState } from '@/components/LoadingState';
 
 export default function CartPage() {
@@ -43,15 +44,14 @@ export default function CartPage() {
                 >
                   <Link
                     to={`/produk/${item.slug || item.product_id}`}
-                    className="w-20 h-20 rounded-xl bg-slate-50 overflow-hidden shrink-0 border border-slate-100"
+                    className="w-20 h-20 rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200/60 flex items-center justify-center"
                   >
-                    {item.image && (
-                      <img
-                        src={resolveAssetUrl(item.image)}
-                        alt={item.name}
-                        className="w-full h-full object-cover"
-                      />
-                    )}
+                    <SafeImage
+                      src={item.image ? resolveAssetUrl(item.image) : ''}
+                      alt={item.name}
+                      className="w-full h-full object-cover"
+                      fallbackClassName="w-6 h-6 text-slate-300"
+                    />
                   </Link>
 
                   <div className="flex-1 min-w-0">

@@ -9,6 +9,7 @@ import { formatRupiah } from '@/utils/format';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import BuyerLayout from '@/components/BuyerLayout';
+import SafeImage from '@/components/SafeImage';
 
 export default function CheckoutPage() {
   const { user, isAuthenticated } = useAuth();
@@ -241,11 +242,14 @@ export default function CheckoutPage() {
               {selectedAccount?.type === 'qris' && selectedAccount.qris_image_url && (
                 <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col items-center text-center">
                   <p className="text-xs font-semibold text-slate-700 mb-2">Preview QRIS</p>
-                  <img
-                    src={resolveAssetUrl(selectedAccount.qris_image_url)}
-                    alt="QRIS"
-                    className="w-44 h-44 object-contain rounded-xl bg-white p-2 border border-slate-200"
-                  />
+                  <div className="w-44 h-44 rounded-xl bg-white p-2 border border-slate-200 flex items-center justify-center overflow-hidden">
+                    <SafeImage
+                      src={resolveAssetUrl(selectedAccount.qris_image_url)}
+                      alt="QRIS"
+                      className="w-full h-full object-contain"
+                      fallbackClassName="w-8 h-8 text-slate-300"
+                    />
+                  </div>
                 </div>
               )}
             </div>
@@ -257,12 +261,22 @@ export default function CheckoutPage() {
 
             <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
               {items.map((item) => (
-                <div key={item.product_id} className="flex justify-between gap-2 text-xs">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-slate-800 truncate">{item.name}</p>
-                    <p className="text-slate-500">
-                      {item.quantity} x {formatRupiah(item.price)}
-                    </p>
+                <div key={item.product_id} className="flex items-center justify-between gap-2.5 text-xs">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200/60 overflow-hidden shrink-0 flex items-center justify-center">
+                      <SafeImage
+                        src={item.image ? resolveAssetUrl(item.image) : ''}
+                        alt={item.name}
+                        className="w-full h-full object-cover"
+                        fallbackClassName="w-4 h-4 text-slate-300"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-800 truncate">{item.name}</p>
+                      <p className="text-slate-500">
+                        {item.quantity} x {formatRupiah(item.price)}
+                      </p>
+                    </div>
                   </div>
                   <span className="font-bold text-slate-900 shrink-0">
                     {formatRupiah(item.price * item.quantity)}
