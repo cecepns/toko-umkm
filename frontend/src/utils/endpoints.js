@@ -14,6 +14,7 @@ export const API_ENDPOINTS = {
   SUB_CATEGORIES: {
     LIST: '/sub-categories',
     CREATE: '/sub-categories',
+    DETAIL: (id) => `/sub-categories/${id}`,
     UPDATE: (id) => `/sub-categories/${id}`,
     DELETE: (id) => `/sub-categories/${id}`,
   },
@@ -27,6 +28,7 @@ export const API_ENDPOINTS = {
   PAYMENT_ACCOUNTS: {
     LIST: '/payment-accounts',
     CREATE: '/payment-accounts',
+    DETAIL: (id) => `/payment-accounts/${id}`,
     UPDATE: (id) => `/payment-accounts/${id}`,
     DELETE: (id) => `/payment-accounts/${id}`,
   },
