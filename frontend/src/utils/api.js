@@ -1,7 +1,7 @@
 import axios from 'axios';
 
-export const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://api.kingcreativestudio.my.id/ud-mahatani/api';
-export const ASSET_BASE_URL = import.meta.env.VITE_BASE_URL || 'https://api.kingcreativestudio.my.id/ud-mahatani';
+export const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://api.kingcreativestudio.my.id/toko-umkm/api';
+export const ASSET_BASE_URL = import.meta.env.VITE_BASE_URL || 'https://api.kingcreativestudio.my.id/toko-umkm';
 
 export const api = axios.create({
   baseURL: API_BASE_URL,

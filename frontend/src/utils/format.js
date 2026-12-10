@@ -28,3 +28,15 @@ export const ORDER_STATUS_META = {
   completed: { label: 'Selesai', color: 'bg-brand-100 text-brand-800 border-brand-200' },
   cancelled: { label: 'Dibatalkan', color: 'bg-rose-100 text-rose-800 border-rose-200' },
 };
+
+export const MEMBERSHIP_STATUS_META = {
+  pending: { label: 'Menunggu Verifikasi', color: 'bg-amber-100 text-amber-800 border-amber-200' },
+  active: { label: 'Member Aktif', color: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+  expired: { label: 'Masa Aktif Habis', color: 'bg-slate-100 text-slate-600 border-slate-200' },
+  rejected: { label: 'Ditolak', color: 'bg-rose-100 text-rose-800 border-rose-200' },
+};
+
+export const MEMBERSHIP_PAYMENT_META = {
+  potongan_atm: 'Potongan Langsung ATM',
+  potongan_manual: 'Potongan / Transfer Manual',
+};

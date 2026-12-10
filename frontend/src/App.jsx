@@ -2,7 +2,9 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from '@/context/AuthContext';
 import { CartProvider } from '@/context/CartContext';
+import { MembershipProvider } from '@/context/MembershipContext';
 import InstallPwaButton from '@/components/InstallPwaButton';
+import ScrollToTop from '@/components/ScrollToTop';
 
 import HomePage from '@/pages/HomePage';
 import CatalogPage from '@/pages/CatalogPage';
@@ -21,13 +23,15 @@ import AdminPaymentsPage from '@/pages/admin/AdminPaymentsPage';
 import AdminOrdersPage from '@/pages/admin/AdminOrdersPage';
 import AdminBannersPage from '@/pages/admin/AdminBannersPage';
 import AdminSettingsPage from '@/pages/admin/AdminSettingsPage';
+import AdminMembershipsPage from '@/pages/admin/AdminMembershipsPage';
 
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
         <CartProvider>
-          <Toaster
+          <MembershipProvider>
+            <Toaster
             position="top-center"
             toastOptions={{
               duration: 3000,
@@ -38,6 +42,7 @@ export default function App() {
               },
             }}
           />
+          <ScrollToTop />
           <InstallPwaButton />
           <Routes>
             {/* Buyer Storefront Routes */}
@@ -57,11 +62,13 @@ export default function App() {
             <Route path="/admin/sub-kategori" element={<AdminSubCategoriesPage />} />
             <Route path="/admin/pembayaran" element={<AdminPaymentsPage />} />
             <Route path="/admin/pesanan" element={<AdminOrdersPage />} />
+            <Route path="/admin/member" element={<AdminMembershipsPage />} />
             <Route path="/admin/banner" element={<AdminBannersPage />} />
             <Route path="/admin/pengaturan" element={<AdminSettingsPage />} />
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </MembershipProvider>
         </CartProvider>
       </AuthProvider>
     </BrowserRouter>

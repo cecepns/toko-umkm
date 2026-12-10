@@ -1,6 +1,16 @@
 import { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
-import { Plus, Search, Pencil, Trash2, Loader2, Upload } from 'lucide-react';
+import {
+  Plus,
+  Search,
+  Pencil,
+  Trash2,
+  Loader2,
+  Upload,
+  X,
+  Image as ImageIcon,
+  BadgeCheck,
+} from 'lucide-react';
 import { API_ENDPOINTS } from '@/utils/endpoints';
 import {
   requestGet,
@@ -10,6 +20,7 @@ import {
   getErrorMessage,
 } from '@/utils/request';
 import { resolveAssetUrl } from '@/utils/api';
+import { formatRupiah } from '@/utils/format';
 import { confirmToast } from '@/utils/confirmToast';
 import { useDebounce } from '@/hooks/useDebounce';
 import AdminLayout from '@/components/AdminLayout';
@@ -19,12 +30,14 @@ import Pagination from '@/components/Pagination';
 import { LoadingSpinner, EmptyState } from '@/components/LoadingState';
 
 const ICON_OPTIONS = [
-  { value: 'Sprout', label: 'Sprout (Pupuk/Tunas)' },
-  { value: 'ShieldCheck', label: 'ShieldCheck (Obat/Perlindungan)' },
-  { value: 'Wheat', label: 'Wheat (Benih/Padi)' },
-  { value: 'Wrench', label: 'Wrench (Alat Tani)' },
-  { value: 'Droplets', label: 'Droplets (Hidroponik/Cair)' },
-  { value: 'Layers', label: 'Layers (Mulsa/Media)' },
+  { value: 'Apple', label: 'Apple (Buah & Sayur)' },
+  { value: 'ShoppingBasket', label: 'ShoppingBasket (Sembako)' },
+  { value: 'Utensils', label: 'Utensils (Makanan & Minuman)' },
+  { value: 'Shirt', label: 'Shirt (Fashion & Aksesoris)' },
+  { value: 'Home', label: 'Home (Rumah Tangga)' },
+  { value: 'Smartphone', label: 'Smartphone (Elektronik)' },
+  { value: 'ShoppingBag', label: 'ShoppingBag (Umum)' },
+  { value: 'Gift', label: 'Gift (Promo / Paket)' },
 ];
 
 const STATUS_OPTIONS = [
@@ -45,10 +58,13 @@ export default function AdminCategoriesPage() {
   const [editing, setEditing] = useState(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [iconName, setIconName] = useState('Sprout');
+  const [iconName, setIconName] = useState('ShoppingBag');
+  const [hasMembership, setHasMembership] = useState(false);
+  const [membershipFee, setMembershipFee] = useState('20000');
   const [isActive, setIsActive] = useState(1);
   const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState('');
+  const [removeImage, setRemoveImage] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const fetchCategories = useCallback(async () => {
@@ -76,10 +92,13 @@ export default function AdminCategoriesPage() {
     setEditing(null);
     setName('');
     setDescription('');
-    setIconName('Sprout');
+    setIconName('ShoppingBag');
+    setHasMembership(false);
+    setMembershipFee('20000');
     setIsActive(1);
     setImageFile(null);
     setImagePreview('');
+    setRemoveImage(false);
     setModalOpen(true);
   };
 
@@ -87,10 +106,13 @@ export default function AdminCategoriesPage() {
     setEditing(cat);
     setName(cat.name);
     setDescription(cat.description || '');
-    setIconName(cat.icon_name || 'Sprout');
+    setIconName(cat.icon_name || 'ShoppingBag');
+    setHasMembership(Boolean(cat.has_membership));
+    setMembershipFee(String(Number(cat.membership_fee) > 0 ? Number(cat.membership_fee) : 20000));
     setIsActive(cat.is_active ? 1 : 0);
     setImageFile(null);
     setImagePreview(cat.image_url ? resolveAssetUrl(cat.image_url) : '');
+    setRemoveImage(false);
     setModalOpen(true);
   };
 
@@ -107,8 +129,14 @@ export default function AdminCategoriesPage() {
       formData.append('name', name.trim());
       formData.append('description', description.trim());
       formData.append('icon_name', iconName);
+      formData.append('has_membership', hasMembership ? '1' : '0');
+      formData.append('membership_fee', hasMembership ? String(Number(membershipFee || 20000)) : '0');
       formData.append('is_active', String(isActive));
-      if (imageFile) formData.append('image', imageFile);
+      if (imageFile) {
+        formData.append('image', imageFile);
+      } else if (removeImage) {
+        formData.append('remove_image', '1');
+      }
 
       if (editing) {
         await requestPut(API_ENDPOINTS.CATEGORIES.DETAIL(editing.id), formData);
@@ -174,14 +202,16 @@ export default function AdminCategoriesPage() {
           {loading ? (
             <LoadingSpinner text="Memuat kategori..." />
           ) : items.length === 0 ? (
-            <EmptyState title="Belum ada kategori" description="Tambahkan kategori produk pertanian." />
+            <EmptyState title="Belum ada kategori" description="Tambahkan kategori produk untuk toko Anda." />
           ) : (
             <div className="space-y-4">
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
                   <thead>
                     <tr className="border-b border-slate-100 text-xs text-slate-500">
+                      <th className="py-3 pr-4 font-semibold">Icon</th>
                       <th className="py-3 pr-4 font-semibold">Kategori</th>
+                      <th className="py-3 pr-4 font-semibold">Program Member</th>
                       <th className="py-3 pr-4 font-semibold">Sub Kategori</th>
                       <th className="py-3 pr-4 font-semibold">Produk</th>
                       <th className="py-3 pr-4 font-semibold">Status</th>
@@ -192,9 +222,32 @@ export default function AdminCategoriesPage() {
                     {items.map((cat) => (
                       <tr key={cat.id}>
                         <td className="py-3 pr-4">
+                          <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-center overflow-hidden p-1">
+                            {cat.image_url ? (
+                              <img
+                                src={resolveAssetUrl(cat.image_url)}
+                                alt={cat.name}
+                                className="w-full h-full object-contain"
+                              />
+                            ) : (
+                              <ImageIcon className="w-5 h-5 text-slate-300" />
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 pr-4">
                           <p className="font-bold text-slate-900">{cat.name}</p>
                           {cat.description && (
                             <p className="text-xs text-slate-500 line-clamp-1">{cat.description}</p>
+                          )}
+                        </td>
+                        <td className="py-3 pr-4">
+                          {cat.has_membership ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">
+                              <BadgeCheck className="w-3.5 h-3.5" />
+                              {formatRupiah(cat.membership_fee || 20000)}/bln
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">-</span>
                           )}
                         </td>
                         <td className="py-3 pr-4 text-slate-600">{cat.sub_categories_count || 0}</td>
@@ -265,6 +318,7 @@ export default function AdminCategoriesPage() {
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
+              placeholder="Contoh: Buah & Sayur"
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
             />
           </div>
@@ -279,13 +333,71 @@ export default function AdminCategoriesPage() {
             />
           </div>
 
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Upload Gambar Icon Kategori (Rekomendasi PNG/JPG/WEBP 1:1)
+            </label>
+            <div className="flex items-center gap-3 p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70">
+              {imagePreview ? (
+                <div className="relative shrink-0">
+                  <img
+                    src={imagePreview}
+                    alt="Preview Icon Kategori"
+                    className="w-16 h-16 rounded-xl object-contain bg-white border border-slate-200 p-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImageFile(null);
+                      setImagePreview('');
+                      setRemoveImage(true);
+                    }}
+                    title="Hapus gambar icon"
+                    className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ) : (
+                <div className="w-16 h-16 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-300 shrink-0">
+                  <ImageIcon className="w-6 h-6" />
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer shadow-2xs">
+                  <Upload className="w-4 h-4 text-brand-700" />
+                  {imagePreview ? 'Ganti Icon Gambar' : 'Unggah Icon Gambar'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        setImageFile(file);
+                        setImagePreview(URL.createObjectURL(file));
+                        setRemoveImage(false);
+                      }
+                    }}
+                  />
+                </label>
+                <p className="text-[11px] text-slate-500">
+                  Icon gambar tampil di beranda seperti kartu kategori marketplace.
+                </p>
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Icon</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Icon Cadangan (Lucide)
+              </label>
               <AppSelect
                 options={ICON_OPTIONS}
-                value={ICON_OPTIONS.find((o) => o.value === iconName) || ICON_OPTIONS[0]}
-                onChange={(opt) => setIconName(opt ? opt.value : 'Sprout')}
+                value={ICON_OPTIONS.find((o) => o.value === iconName) || ICON_OPTIONS[6]}
+                onChange={(opt) => setIconName(opt ? opt.value : 'ShoppingBag')}
                 isSearchable={false}
               />
             </div>
@@ -300,35 +412,40 @@ export default function AdminCategoriesPage() {
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Gambar Kategori (Opsional)
+          {/* Tautan Member Kategori */}
+          <div className="p-3.5 rounded-xl bg-brand-50/60 border border-brand-200/80 space-y-3">
+            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={hasMembership}
+                onChange={(e) => setHasMembership(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300 text-brand-700 focus:ring-brand-600"
+              />
+              <div>
+                <span className="block text-xs font-bold text-slate-800">
+                  Tautkan Gabung Member Bulanan
+                </span>
+                <span className="block text-[11px] text-slate-500">
+                  Saat kategori diklik di beranda, muncul form daftar member (KTP &amp; NIK).
+                </span>
+              </div>
             </label>
-            <div className="flex items-center gap-3">
-              {imagePreview && (
-                <img
-                  src={imagePreview}
-                  alt="Preview"
-                  className="w-14 h-14 rounded-xl object-cover border border-slate-200"
-                />
-              )}
-              <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer">
-                <Upload className="w-4 h-4" />
-                Pilih Gambar
+
+            {hasMembership && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Biaya Member per Bulan (Rp)
+                </label>
                 <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) {
-                      setImageFile(file);
-                      setImagePreview(URL.createObjectURL(file));
-                    }
-                  }}
+                  type="number"
+                  min={0}
+                  step={1000}
+                  value={membershipFee}
+                  onChange={(e) => setMembershipFee(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold focus:outline-none focus:border-brand-600"
                 />
-              </label>
-            </div>
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

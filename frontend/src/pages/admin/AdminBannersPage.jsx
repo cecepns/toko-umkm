@@ -91,10 +91,6 @@ export default function AdminBannersPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!title.trim()) {
-      toast.error('Judul banner wajib diisi');
-      return;
-    }
     if (!editing && !imageFile) {
       toast.error('Gambar banner wajib diunggah');
       return;
@@ -198,13 +194,17 @@ export default function AdminBannersPage() {
                           <div className="w-28 h-14 rounded-xl bg-slate-100 border border-slate-200/70 overflow-hidden flex items-center justify-center">
                             <SafeImage
                               src={banner.image_url ? resolveAssetUrl(banner.image_url) : ''}
-                              alt={banner.title}
-                              className="w-full h-full object-cover"
+                              alt={banner.title || `Banner ${banner.id}`}
+                              className="w-full h-full object-contain"
                             />
                           </div>
                         </td>
                         <td className="py-3 pr-4">
-                          <p className="font-bold text-slate-900">{banner.title}</p>
+                          {banner.title ? (
+                            <p className="font-bold text-slate-900">{banner.title}</p>
+                          ) : (
+                            <p className="text-xs italic text-slate-400">Tanpa judul (hanya gambar)</p>
+                          )}
                           {banner.subtitle && (
                             <p className="text-xs text-slate-500 line-clamp-1">{banner.subtitle}</p>
                           )}
@@ -269,14 +269,13 @@ export default function AdminBannersPage() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Judul Banner *
+              Judul Banner (Opsional)
             </label>
             <input
               type="text"
-              required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Contoh: Promo Pupuk Musim Tanam"
+              placeholder="Kosongkan jika hanya ingin menampilkan gambar"
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
             />
           </div>
@@ -337,7 +336,7 @@ export default function AdminBannersPage() {
                 <img
                   src={imagePreview}
                   alt="Preview Banner"
-                  className="w-full h-36 rounded-xl object-cover border border-slate-200 bg-slate-100"
+                  className="w-full max-h-48 rounded-xl object-contain border border-slate-200 bg-slate-100"
                 />
               )}
               <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer">

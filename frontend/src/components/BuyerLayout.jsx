@@ -27,9 +27,9 @@ function TikTokIcon({ className = 'w-4 h-4' }) {
 }
 
 const DEFAULT_SETTINGS = {
-  store_name: 'UD. Maha Tani',
-  tagline: 'Toko Obat & Pupuk Pertanian • Sejak 2019',
-  address: 'Jl. Raya Siwatu, Wonotunggal, Kab. Batang, Jawa Tengah',
+  store_name: 'TOKO UMKM',
+  tagline: 'Belanja Kebutuhan Harian & Produk UMKM Terlengkap',
+  address: 'Gang Nyilapda Kriya, RT.30/RW.07, Desa Tugu Lor, Kec. Sliyeg, Kab. Indramayu, Jawa Barat 45281, Indonesia',
   phone: '',
   instagram_url: '',
   tiktok_url: '',
@@ -85,7 +85,7 @@ export default function BuyerLayout({ children }) {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f8faf8] pb-16 md:pb-0">
+    <div className="min-h-screen flex flex-col bg-slate-50 pb-16 md:pb-0">
       {/* Top Store Info Strip (Desktop - Dynamic Address & Tagline) */}
       <div className="hidden md:block bg-brand-900 text-brand-100 text-[11px] font-medium">
         <div className="max-w-7xl mx-auto px-6 h-8 flex items-center justify-between gap-4">
@@ -103,14 +103,14 @@ export default function BuyerLayout({ children }) {
       {/* Desktop Header */}
       <header className="hidden md:block sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200/80">
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-6">
-          <Link to="/" className="flex items-center gap-2.5 shrink-0">
-            <img src="/logo.png" alt={settings.store_name} className="w-10 h-10 object-contain" />
+          <Link to="/" className="flex items-center gap-3 shrink-0">
+            <img src="/logo.png" alt={settings.store_name} className="w-11 h-11 object-contain" />
             <div>
               <span className="block text-base font-extrabold text-brand-900 leading-tight tracking-tight">
                 {settings.store_name}
               </span>
               <span className="block text-[11px] font-medium text-slate-500">
-                Obat &amp; Pupuk Pertanian
+                Belanja Online Terpercaya
               </span>
             </div>
           </Link>
@@ -121,7 +121,7 @@ export default function BuyerLayout({ children }) {
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari pupuk, benih, fungisida..."
+              placeholder="Cari buah, sayur, sembako, fashion..."
               className="w-full h-10 pl-10 pr-20 rounded-xl bg-slate-100 border border-transparent text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-500/15 transition-all"
             />
             <button
@@ -204,20 +204,15 @@ export default function BuyerLayout({ children }) {
       <header className="md:hidden sticky top-0 z-40 bg-brand-900 text-white shadow-sm">
         <div className="px-4 py-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <Link to="/" className="flex items-center gap-2.5 min-w-0">
+            <Link to="/" className="flex items-center gap-3 min-w-0">
               <img
                 src="/logo.png"
                 alt={settings.store_name}
-                className="w-9 h-9 object-contain shrink-0"
+                className="w-11 h-11 object-contain shrink-0"
               />
-              <div className="min-w-0">
-                <h1 className="text-sm font-extrabold tracking-tight truncate leading-tight">
-                  {settings.store_name}
-                </h1>
-                <p className="text-[11px] text-brand-200 truncate">
-                  {settings.address || 'Obat & Pupuk Pertanian'}
-                </p>
-              </div>
+              <h1 className="text-base font-extrabold tracking-tight truncate leading-tight">
+                {settings.store_name}
+              </h1>
             </Link>
             <div className="flex items-center gap-2 shrink-0">
               {isAdmin && (
@@ -250,7 +245,7 @@ export default function BuyerLayout({ children }) {
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari pupuk, benih, obat pertanian..."
+              placeholder="Cari buah, sayur, sembako, fashion..."
               className="w-full h-9 pl-10 pr-4 rounded-xl bg-white text-slate-800 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-gold-400"
             />
           </form>
@@ -331,7 +326,7 @@ export default function BuyerLayout({ children }) {
 
           <div className="mt-6 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
             <span>
-              © {new Date().getFullYear()} {settings.store_name}. Toko Obat dan Pupuk Pertanian.
+              © {new Date().getFullYear()} {settings.store_name}. Toko Online Kebutuhan Harian &amp; Produk UMKM.
             </span>
             {settings.tagline && <span>{settings.tagline}</span>}
           </div>

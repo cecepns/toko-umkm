@@ -10,7 +10,7 @@ export default function AdminSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const [storeName, setStoreName] = useState('UD. Maha Tani');
+  const [storeName, setStoreName] = useState('TOKO UMKM');
   const [tagline, setTagline] = useState('');
   const [address, setAddress] = useState('');
   const [phone, setPhone] = useState('');
@@ -24,7 +24,7 @@ export default function AdminSettingsPage() {
         const res = await requestGet(API_ENDPOINTS.SETTINGS.GET);
         const s = res.data;
         if (s) {
-          setStoreName(s.store_name || 'UD. Maha Tani');
+          setStoreName(s.store_name || 'TOKO UMKM');
           setTagline(s.tagline || '');
           setAddress(s.address || '');
           setPhone(s.phone || '');
@@ -116,7 +116,7 @@ export default function AdminSettingsPage() {
                 type="text"
                 value={tagline}
                 onChange={(e) => setTagline(e.target.value)}
-                placeholder="Toko Obat & Pupuk Pertanian • Sejak 2019"
+                placeholder="Belanja Kebutuhan Harian & Produk UMKM Terlengkap"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
               />
             </div>
@@ -130,7 +130,7 @@ export default function AdminSettingsPage() {
                 rows={3}
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                placeholder="Jl. Raya Siwatu, Wonotunggal, Kab. Batang, Jawa Tengah"
+                placeholder="Gang Nyilapda Kriya, RT.30/RW.07, Desa Tugu Lor, Kec. Sliyeg, Kab. Indramayu, Jawa Barat 45281, Indonesia"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
               />
             </div>
@@ -156,7 +156,7 @@ export default function AdminSettingsPage() {
                 type="url"
                 value={instagramUrl}
                 onChange={(e) => setInstagramUrl(e.target.value)}
-                placeholder="https://instagram.com/mahatani"
+                placeholder="https://instagram.com/tokoumkm"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
               />
             </div>
@@ -169,7 +169,7 @@ export default function AdminSettingsPage() {
                 type="url"
                 value={tiktokUrl}
                 onChange={(e) => setTiktokUrl(e.target.value)}
-                placeholder="https://tiktok.com/@mahatani"
+                placeholder="https://tiktok.com/@tokoumkm"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
               />
             </div>
@@ -182,7 +182,7 @@ export default function AdminSettingsPage() {
                 type="url"
                 value={facebookUrl}
                 onChange={(e) => setFacebookUrl(e.target.value)}
-                placeholder="https://facebook.com/mahatani"
+                placeholder="https://facebook.com/tokoumkm"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
               />
             </div>

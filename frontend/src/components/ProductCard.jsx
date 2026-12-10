@@ -1,22 +1,29 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ShoppingCart, Package } from 'lucide-react';
+import { ShoppingCart, Package, Zap } from 'lucide-react';
 import { resolveAssetUrl } from '@/utils/api';
 import { formatRupiah } from '@/utils/format';
 import { useCart } from '@/context/CartContext';
+import { useMembership } from '@/context/MembershipContext';
 
 const getInitials = (name) => {
   const words = String(name || '')
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-  if (words.length === 0) return 'MT';
+  if (words.length === 0) return 'TU';
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return `${words[0][0]}${words[1][0]}`.toUpperCase();
 };
 
+const isFruitVegProduct = (product) =>
+  Boolean(product?.category_has_membership) ||
+  product?.category_slug === 'buah-sayur' ||
+  /buah.*sayur/i.test(product?.category_name || '');
+
 export default function ProductCard({ product }) {
   const { addToCart } = useCart();
+  const { openMembershipModal } = useMembership();
   const [imgError, setImgError] = useState(false);
 
   const hasDiscount =
@@ -32,6 +39,7 @@ export default function ProductCard({ product }) {
   const rawImage = product.primary_image || product.images?.[0]?.image_url;
   const imageUrl = !imgError && rawImage ? resolveAssetUrl(rawImage) : '';
   const imageCount = product.images?.length || 0;
+  const isGercepFresh = isFruitVegProduct(product);
 
   return (
     <div className="group bg-white rounded-2xl border border-slate-200/80 hover:border-brand-500/60 hover:shadow-md transition-all duration-200 flex flex-col overflow-hidden">
@@ -80,7 +88,7 @@ export default function ProductCard({ product }) {
       <div className="p-3.5 sm:p-4 flex flex-col flex-1">
         <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 font-medium">
           <span className="truncate text-brand-700 font-semibold">
-            {product.category_name || 'Pertanian'}
+            {product.category_name || 'Umum'}
           </span>
           <span className="shrink-0">{product.unit}</span>
         </div>
@@ -92,22 +100,59 @@ export default function ProductCard({ product }) {
           {product.name}
         </Link>
 
-        <div className="mt-auto pt-3 space-y-2.5">
+        <div className="mt-auto pt-2.5 space-y-2">
           <div>
-            <div className="flex items-baseline gap-2 flex-wrap">
-              <span className="text-sm sm:text-base font-bold text-slate-900">
-                {formatRupiah(displayPrice)}
-              </span>
-              {hasDiscount && (
-                <span className="text-[11px] text-slate-400 line-through">
+            {hasDiscount ? (
+              <div className="space-y-0.5">
+                <span className="block text-[11px] sm:text-xs font-semibold text-slate-800 line-through">
                   {formatRupiah(product.price)}
                 </span>
-              )}
-            </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-extrabold leading-none">
+                    -{discountPercent}%
+                  </span>
+                  <span className="text-sm sm:text-base font-extrabold text-rose-600">
+                    {formatRupiah(displayPrice)}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <span className="block text-sm sm:text-base font-extrabold text-slate-900">
+                {formatRupiah(product.price)}
+              </span>
+            )}
+
+            <p className="text-[11px] text-slate-400 mt-1">
               Stok {product.stock} • Terjual {product.sold_count || 0}
             </p>
           </div>
+
+          {isGercepFresh && (
+            <button
+              type="button"
+              onClick={() =>
+                openMembershipModal({
+                  id: product.category_id,
+                  name: product.category_name || 'Buah & Sayur',
+                  slug: product.category_slug || 'buah-sayur',
+                  has_membership: 1,
+                  membership_fee: Number(product.category_membership_fee) > 0
+                    ? Number(product.category_membership_fee)
+                    : 20000,
+                })
+              }
+              className="w-full flex items-center justify-between gap-1.5 py-1 px-2 rounded-lg bg-emerald-50/80 hover:bg-emerald-100 border border-emerald-200/80 transition-colors"
+              title="Gabung Member Buah & Sayur Rp 20.000/bulan"
+            >
+              <span className="inline-flex items-center gap-1 text-xs font-extrabold italic text-emerald-600">
+                <Zap className="w-3.5 h-3.5 fill-emerald-500 text-emerald-600 shrink-0" />
+                <span>Gercep Fresh</span>
+              </span>
+              <span className="text-[10px] font-bold text-emerald-700 whitespace-nowrap">
+                Member 20rb
+              </span>
+            </button>
+          )}
 
           <button
             type="button"

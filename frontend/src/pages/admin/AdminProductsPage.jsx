@@ -335,7 +335,7 @@ export default function AdminProductsPage() {
           {loading ? (
             <LoadingSpinner text="Memuat produk..." />
           ) : items.length === 0 ? (
-            <EmptyState title="Belum ada produk" description="Tambahkan produk pertanian baru." />
+            <EmptyState title="Belum ada produk" description="Tambahkan produk baru untuk toko Anda." />
           ) : (
             <div className="space-y-4">
               <div className="overflow-x-auto">
@@ -515,7 +515,7 @@ export default function AdminProductsPage() {
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Harga (Rp) *</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Harga Normal (Rp) *</label>
               <input
                 type="number"
                 required
@@ -526,7 +526,7 @@ export default function AdminProductsPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Harga Diskon</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Harga Promo (Merah)</label>
               <input
                 type="number"
                 min={0}

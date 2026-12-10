@@ -1,32 +1,92 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Sprout,
-  ShieldCheck,
-  Wheat,
-  Wrench,
-  Droplets,
-  Layers,
+  Apple,
+  ShoppingBasket,
+  Utensils,
+  Shirt,
+  Home,
+  Smartphone,
+  ShoppingBag,
+  Gift,
   ArrowRight,
   Star,
   ChevronLeft,
   ChevronRight,
+  BadgeCheck,
 } from 'lucide-react';
 import { API_ENDPOINTS } from '@/utils/endpoints';
 import { requestGet } from '@/utils/request';
 import { resolveAssetUrl } from '@/utils/api';
 import BuyerLayout from '@/components/BuyerLayout';
 import ProductCard from '@/components/ProductCard';
+import { useMembership } from '@/context/MembershipContext';
 import { ProductGridSkeleton } from '@/components/LoadingState';
 
 const ICON_MAP = {
-  Sprout,
-  ShieldCheck,
-  Wheat,
-  Wrench,
-  Droplets,
-  Layers,
+  Apple,
+  ShoppingBasket,
+  Utensils,
+  Shirt,
+  Home,
+  Smartphone,
+  ShoppingBag,
+  Gift,
 };
+
+const LOCAL_CATEGORY_ICON_MAP = {
+  'buah-sayur': '/icons/cat-buah-sayur.png',
+  'sembako-harian': '/icons/cat-sembako.png',
+  'makanan-minuman': '/icons/cat-kuliner.png',
+  'fashion-aksesoris': '/icons/cat-fashion.png',
+  'rumah-tangga': '/icons/cat-rumah-tangga.png',
+  'elektronik-gadget': '/icons/cat-elektronik.png',
+};
+
+const isMembershipCategory = (cat) =>
+  Boolean(cat?.has_membership) ||
+  cat?.slug === 'buah-sayur' ||
+  /buah.*sayur/i.test(cat?.name || '');
+
+function CategoryIconTile({ cat }) {
+  const [imgSrc, setImgSrc] = useState(() =>
+    cat.image_url ? resolveAssetUrl(cat.image_url) : LOCAL_CATEGORY_ICON_MAP[cat.slug] || ''
+  );
+  const [useLucideFallback, setUseLucideFallback] = useState(false);
+
+  useEffect(() => {
+    setImgSrc(
+      cat.image_url ? resolveAssetUrl(cat.image_url) : LOCAL_CATEGORY_ICON_MAP[cat.slug] || ''
+    );
+    setUseLucideFallback(false);
+  }, [cat.image_url, cat.slug]);
+
+  const IconComp = ICON_MAP[cat.icon_name] || ShoppingBag;
+
+  const handleImageError = () => {
+    const localFallback = LOCAL_CATEGORY_ICON_MAP[cat.slug];
+    if (localFallback && imgSrc !== localFallback) {
+      setImgSrc(localFallback);
+    } else {
+      setUseLucideFallback(true);
+    }
+  };
+
+  return !useLucideFallback && imgSrc ? (
+    <div className="w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center overflow-hidden">
+      <img
+        src={imgSrc}
+        alt={cat.name}
+        onError={handleImageError}
+        className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
+      />
+    </div>
+  ) : (
+    <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-brand-50 text-brand-700 flex items-center justify-center">
+      <IconComp className="w-6 h-6" />
+    </div>
+  );
+}
 
 export default function HomePage() {
   const [banners, setBanners] = useState([]);
@@ -35,6 +95,7 @@ export default function HomePage() {
   const [featuredProducts, setFeaturedProducts] = useState([]);
   const [latestProducts, setLatestProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const { openMembershipModal } = useMembership();
 
   useEffect(() => {
     let active = true;
@@ -88,43 +149,42 @@ export default function HomePage() {
         {/* Dynamic Banner (hanya tampil jika ada banner aktif) */}
         {activeBanner && (
           <section className="relative rounded-2xl overflow-hidden bg-slate-100 shadow-sm group">
-            {activeBanner.link_url ? (
-              <Link to={activeBanner.link_url} className="block relative h-44 sm:h-64 lg:h-80">
-                <img
-                  src={resolveAssetUrl(activeBanner.image_url)}
-                  alt={activeBanner.title}
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-slate-900/15 to-transparent flex flex-col justify-end p-5 sm:p-8 text-white">
-                  <h2 className="text-lg sm:text-2xl font-extrabold leading-tight">
-                    {activeBanner.title}
-                  </h2>
-                  {activeBanner.subtitle && (
-                    <p className="text-xs sm:text-sm text-white/90 mt-1 line-clamp-2 max-w-xl">
-                      {activeBanner.subtitle}
-                    </p>
+            {(() => {
+              const hasOverlayText = Boolean(
+                activeBanner.title?.trim() || activeBanner.subtitle?.trim()
+              );
+              const bannerInner = (
+                <>
+                  <img
+                    src={resolveAssetUrl(activeBanner.image_url)}
+                    alt={activeBanner.title || 'Banner TOKO UMKM'}
+                    className="w-full h-auto max-h-[720px] object-contain mx-auto block"
+                  />
+                  {hasOverlayText && (
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-slate-900/15 to-transparent flex flex-col justify-end p-5 sm:p-8 text-white">
+                      {activeBanner.title?.trim() && (
+                        <h2 className="text-lg sm:text-2xl font-extrabold leading-tight">
+                          {activeBanner.title}
+                        </h2>
+                      )}
+                      {activeBanner.subtitle?.trim() && (
+                        <p className="text-xs sm:text-sm text-white/90 mt-1 line-clamp-2 max-w-xl">
+                          {activeBanner.subtitle}
+                        </p>
+                      )}
+                    </div>
                   )}
-                </div>
-              </Link>
-            ) : (
-              <div className="relative h-44 sm:h-64 lg:h-80">
-                <img
-                  src={resolveAssetUrl(activeBanner.image_url)}
-                  alt={activeBanner.title}
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-slate-900/15 to-transparent flex flex-col justify-end p-5 sm:p-8 text-white">
-                  <h2 className="text-lg sm:text-2xl font-extrabold leading-tight">
-                    {activeBanner.title}
-                  </h2>
-                  {activeBanner.subtitle && (
-                    <p className="text-xs sm:text-sm text-white/90 mt-1 line-clamp-2 max-w-xl">
-                      {activeBanner.subtitle}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
+                </>
+              );
+
+              return activeBanner.link_url ? (
+                <Link to={activeBanner.link_url} className="block relative">
+                  {bannerInner}
+                </Link>
+              ) : (
+                <div className="relative">{bannerInner}</div>
+              );
+            })()}
 
             {banners.length > 1 && (
               <>
@@ -166,22 +226,23 @@ export default function HomePage() {
         )}
 
         {/* Store Hero Section */}
-        <section className="rounded-2xl bg-gradient-to-r from-brand-900 via-brand-800 to-brand-700 text-white p-5 sm:p-8 shadow-sm">
+        <section className="rounded-2xl bg-gradient-to-r from-brand-900 via-brand-700 to-sky-600 text-white p-5 sm:p-8 shadow-sm">
           <div className="flex flex-col md:flex-row items-center justify-between gap-6">
             <div className="space-y-3 max-w-xl text-center md:text-left">
-              <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-gold-400">
-                Toko Obat &amp; Pupuk Pertanian • Sejak 2019
+              <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-gold-400">
+                TOKO UMKM • Sliyeg, Indramayu
               </span>
               <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
-                Kebutuhan Pertanian Lengkap &amp; Terpercaya
+                Belanja Kebutuhan Harian &amp; Produk UMKM Terlengkap
               </h2>
               <p className="text-xs sm:text-sm text-brand-100 leading-relaxed">
-                Pupuk, fungisida, insektisida, benih unggul, hingga alat semprot siap kirim dari Siwatu, Wonotunggal, Batang.
+                Buah &amp; sayur segar, sembako, makanan &amp; minuman, fashion, hingga perlengkapan
+                rumah tangga siap kirim dari Desa Tugu Lor, Sliyeg, Indramayu.
               </p>
               <div className="pt-1 flex flex-wrap items-center justify-center md:justify-start gap-2.5">
                 <Link
                   to="/katalog"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-brand-950 font-bold text-xs sm:text-sm transition-colors"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs sm:text-sm shadow-sm transition-colors"
                 >
                   Belanja Sekarang
                   <ArrowRight className="w-4 h-4" />
@@ -199,7 +260,7 @@ export default function HomePage() {
               <div className="w-28 h-28 lg:w-36 lg:h-36 rounded-full bg-white p-1.5 shadow-md">
                 <img
                   src="/logo.png"
-                  alt="Logo UD. Maha Tani"
+                  alt="Logo TOKO UMKM"
                   className="w-full h-full object-contain"
                 />
               </div>
@@ -210,7 +271,7 @@ export default function HomePage() {
         {/* Categories */}
         <section className="space-y-3.5">
           <div className="flex items-center justify-between">
-            <h3 className="text-base sm:text-lg font-bold text-slate-900">Kategori</h3>
+            <h3 className="text-base sm:text-lg font-bold text-slate-900">Kategori Pilihan</h3>
             <Link
               to="/katalog"
               className="text-xs sm:text-sm font-semibold text-brand-700 hover:text-brand-800 inline-flex items-center gap-1"
@@ -220,29 +281,44 @@ export default function HomePage() {
             </Link>
           </div>
 
-          <div className="flex md:grid md:grid-cols-6 gap-2.5 sm:gap-3 overflow-x-auto no-scrollbar pb-1">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 sm:gap-3.5 pt-1.5">
             {categories.map((cat) => {
-              const IconComp = ICON_MAP[cat.icon_name] || Sprout;
+              const linkedMember = isMembershipCategory(cat);
+              const cardContent = (
+                <>
+                  {linkedMember && (
+                    <span className="absolute -top-2 left-1/2 -translate-x-1/2 whitespace-nowrap inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-extrabold tracking-wide shadow-xs">
+                      <BadgeCheck className="w-2.5 h-2.5" />
+                      Member 20rb
+                    </span>
+                  )}
+                  <CategoryIconTile cat={cat} />
+                  <span className="mt-2 text-[11px] sm:text-xs font-semibold text-slate-700 line-clamp-2 leading-tight">
+                    {cat.name}
+                  </span>
+                </>
+              );
+
+              if (linkedMember) {
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => openMembershipModal(cat)}
+                    className="relative flex flex-col items-center justify-start text-center p-3 pt-3.5 rounded-2xl bg-white border border-rose-200 hover:border-rose-400 hover:shadow-sm transition-all group cursor-pointer"
+                  >
+                    {cardContent}
+                  </button>
+                );
+              }
+
               return (
                 <Link
                   key={cat.id}
                   to={`/katalog?category_id=${cat.id}`}
-                  className="min-w-[100px] md:min-w-0 flex flex-col items-center text-center p-3 rounded-xl bg-white border border-slate-200/80 hover:border-brand-500/60 hover:shadow-sm transition-all group"
+                  className="flex flex-col items-center justify-start text-center p-3 pt-3.5 rounded-2xl bg-white border border-slate-200/80 hover:border-brand-500/60 hover:shadow-sm transition-all group"
                 >
-                  <div className="w-11 h-11 rounded-xl bg-brand-50 text-brand-700 group-hover:bg-brand-700 group-hover:text-white flex items-center justify-center transition-colors overflow-hidden">
-                    {cat.image_url ? (
-                      <img
-                        src={resolveAssetUrl(cat.image_url)}
-                        alt={cat.name}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <IconComp className="w-5 h-5" />
-                    )}
-                  </div>
-                  <span className="mt-2 text-xs font-semibold text-slate-700 line-clamp-2 leading-tight">
-                    {cat.name}
-                  </span>
+                  {cardContent}
                 </Link>
               );
             })}

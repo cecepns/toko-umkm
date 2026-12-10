@@ -1,13 +1,15 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Search, SlidersHorizontal, RotateCcw } from 'lucide-react';
+import { Search, SlidersHorizontal, RotateCcw, BadgeCheck } from 'lucide-react';
 import { API_ENDPOINTS } from '@/utils/endpoints';
 import { requestGet } from '@/utils/request';
+import { formatRupiah } from '@/utils/format';
 import { useDebounce } from '@/hooks/useDebounce';
 import BuyerLayout from '@/components/BuyerLayout';
 import ProductCard from '@/components/ProductCard';
 import AppSelect from '@/components/AppSelect';
 import Pagination from '@/components/Pagination';
+import { useMembership } from '@/context/MembershipContext';
 import { ProductGridSkeleton, EmptyState } from '@/components/LoadingState';
 
 const SORT_OPTIONS = [
@@ -38,6 +40,7 @@ export default function CatalogPage() {
   const [products, setProducts] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, totalPages: 1 });
   const [loading, setLoading] = useState(true);
+  const { openMembershipModal } = useMembership();
 
   useEffect(() => {
     const q = searchParams.get('search') || '';
@@ -97,6 +100,11 @@ export default function CatalogPage() {
     ? subCategories.filter((sc) => sc.category_id === categoryId)
     : subCategories;
   const subCategoryOptions = filteredSubCategories.map((sc) => ({ value: sc.id, label: sc.name }));
+  const activeCategory = categories.find((c) => c.id === categoryId) || null;
+  const isMembershipActiveCat =
+    Boolean(activeCategory?.has_membership) ||
+    activeCategory?.slug === 'buah-sayur' ||
+    /buah.*sayur/i.test(activeCategory?.name || '');
 
   const handleReset = () => {
     setSearch('');
@@ -174,6 +182,33 @@ export default function CatalogPage() {
             />
           </div>
         </div>
+
+        {/* Membership CTA Banner when viewing Buah & Sayur */}
+        {isMembershipActiveCat && (
+          <div className="rounded-2xl bg-gradient-to-r from-brand-800 via-brand-700 to-sky-600 text-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-gold-400">
+                <BadgeCheck className="w-4 h-4" />
+                Member {activeCategory?.name || 'Buah & Sayur'}
+              </div>
+              <h3 className="text-base sm:text-lg font-extrabold">
+                Gabung Member Sebulan Hanya{' '}
+                {formatRupiah(Number(activeCategory?.membership_fee) > 0 ? activeCategory.membership_fee : 20000)}
+              </h3>
+              <p className="text-xs text-white/90">
+                Daftar pakai Nama &amp; NIK KTP, tersedia pilihan potongan langsung ATM atau transfer manual.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => openMembershipModal(activeCategory)}
+              className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs sm:text-sm font-bold transition-colors"
+            >
+              <BadgeCheck className="w-4 h-4" />
+              Gabung Member Sekarang
+            </button>
+          </div>
+        )}
 
         {/* Product List */}
         {loading ? (

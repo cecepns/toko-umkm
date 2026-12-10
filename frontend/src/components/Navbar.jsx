@@ -41,15 +41,15 @@ export default function Navbar() {
             <Link to="/" className="flex items-center gap-2.5 shrink-0">
               <img
                 src="/logo.png"
-                alt="UD. Maha Tani"
-                className="w-10 h-10 object-contain drop-shadow-sm"
+                alt="TOKO UMKM"
+                className="w-11 h-11 object-contain drop-shadow-sm"
               />
               <div className="leading-tight">
                 <span className="block text-base font-extrabold tracking-tight text-white">
-                  UD. Maha Tani
+                  TOKO UMKM
                 </span>
                 <span className="hidden sm:block text-[11px] text-brand-200 font-medium">
-                  Obat &amp; Pupuk Pertanian
+                  Belanja Online Terpercaya
                 </span>
               </div>
             </Link>
@@ -65,7 +65,7 @@ export default function Navbar() {
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Cari pupuk, fungisida, benih..."
+                  placeholder="Cari buah, sayur, sembako, fashion..."
                   className="w-full pl-10 pr-4 py-2 rounded-xl bg-white text-slate-800 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-gold-400"
                 />
               </div>
@@ -152,7 +152,7 @@ export default function Navbar() {
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Cari produk pertanian..."
+                placeholder="Cari produk..."
                 className="w-full pl-10 pr-4 py-2 rounded-xl bg-white text-slate-800 text-sm placeholder:text-slate-400 focus:outline-none"
               />
             </div>

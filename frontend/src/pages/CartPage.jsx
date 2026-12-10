@@ -23,7 +23,7 @@ export default function CartPage() {
           <EmptyState
             icon={ShoppingBag}
             title="Keranjang masih kosong"
-            description="Pilih pupuk, benih, atau obat pertanian di katalog terlebih dahulu."
+            description="Pilih produk kebutuhan harian atau produk UMKM di katalog terlebih dahulu."
             action={
               <Link
                 to="/katalog"

@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { ShieldCheck, LogOut, Save, Loader2, User } from 'lucide-react';
+import { ShieldCheck, LogOut, Save, Loader2, User, BadgeCheck } from 'lucide-react';
+import { API_ENDPOINTS } from '@/utils/endpoints';
+import { requestGet, getErrorMessage } from '@/utils/request';
+import { formatRupiah, formatDate, MEMBERSHIP_STATUS_META } from '@/utils/format';
 import { useAuth } from '@/context/AuthContext';
-import { getErrorMessage } from '@/utils/request';
 import BuyerLayout from '@/components/BuyerLayout';
 
 export default function AccountPage() {
@@ -15,6 +17,14 @@ export default function AccountPage() {
   const [address, setAddress] = useState(user?.address || '');
   const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
+  const [memberships, setMemberships] = useState([]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    requestGet(API_ENDPOINTS.MEMBERSHIPS.MY)
+      .then((res) => setMemberships(res.data || []))
+      .catch(() => setMemberships([]));
+  }, [isAuthenticated]);
 
   if (!isAuthenticated) {
     return (
@@ -88,6 +98,42 @@ export default function AccountPage() {
             </button>
           </div>
         </div>
+
+        {memberships.length > 0 && (
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <BadgeCheck className="w-5 h-5 text-brand-700" />
+              <h3 className="text-base font-extrabold text-slate-900">
+                Status Member Buah &amp; Sayur
+              </h3>
+            </div>
+            <div className="space-y-2.5">
+              {memberships.map((m) => {
+                const meta = MEMBERSHIP_STATUS_META[m.status] || MEMBERSHIP_STATUS_META.pending;
+                return (
+                  <div
+                    key={m.id}
+                    className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="space-y-0.5">
+                      <p className="font-bold text-slate-900">
+                        {m.member_code} • {m.ktp_name}
+                      </p>
+                      <p className="text-slate-600 font-mono">NIK: {m.nik}</p>
+                      <p className="text-slate-500">
+                        Iuran: {formatRupiah(m.monthly_fee)}/bulan
+                        {m.expires_at ? ` • Aktif s.d. ${formatDate(m.expires_at)}` : ''}
+                      </p>
+                    </div>
+                    <span className={`self-start sm:self-center px-2.5 py-1 rounded-lg font-bold border ${meta.color}`}>
+                      {meta.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <form
           onSubmit={handleSave}

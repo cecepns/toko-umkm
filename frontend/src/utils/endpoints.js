@@ -43,6 +43,15 @@ export const API_ENDPOINTS = {
     PAYMENT_PROOF: (id) => `/orders/${id}/payment-proof`,
     UPDATE_STATUS: (id) => `/orders/${id}/status`,
   },
+  MEMBERSHIPS: {
+    LIST: '/memberships',
+    CREATE: '/memberships',
+    MY: '/memberships/my',
+    CHECK: '/memberships/check',
+    DETAIL: (id) => `/memberships/${id}`,
+    UPDATE_STATUS: (id) => `/memberships/${id}/status`,
+    DELETE: (id) => `/memberships/${id}`,
+  },
   ADMIN: {
     STATS: '/admin/stats',
   },

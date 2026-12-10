@@ -32,9 +32,9 @@ export default function AuthPage() {
     setSubmitting(true);
     try {
       if (mode === 'login') {
-        const res = await login(email, password);
+        const loggedUser = await login(email, password);
         toast.success('Berhasil masuk');
-        if (res?.data?.user?.role === 'admin') {
+        if (loggedUser?.role === 'admin' || loggedUser?.data?.user?.role === 'admin') {
           navigate('/admin', { replace: true });
         } else if (redirect) {
           navigate(redirect, { replace: true });
@@ -58,9 +58,9 @@ export default function AuthPage() {
       <div className="max-w-md mx-auto px-4 py-8 sm:py-12">
         <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-sm space-y-6">
           <div className="flex flex-col items-center text-center">
-            <img src="/logo.png" alt="UD. Maha Tani" className="w-16 h-16 object-contain mb-2" />
+            <img src="/logo.png" alt="TOKO UMKM" className="w-16 h-16 object-contain mb-2" />
             <h2 className="text-xl font-extrabold text-slate-900">
-              {mode === 'login' ? 'Masuk ke UD. Maha Tani' : 'Daftar Akun Pembeli'}
+              {mode === 'login' ? 'Masuk ke TOKO UMKM' : 'Daftar Akun Pembeli'}
             </h2>
           </div>
 

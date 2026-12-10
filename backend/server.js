@@ -14,7 +14,7 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 const UPLOAD_DIR = process.env.UPLOAD_DIR || 'uploads-ud-mahatani';
 const UPLOAD_PATH = path.join(__dirname, UPLOAD_DIR);
-const JWT_SECRET = process.env.JWT_SECRET || 'ud_mahatani_secret_key';
+const JWT_SECRET = process.env.JWT_SECRET || 'toko_umkm_secret_key';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
 
 if (!fs.existsSync(UPLOAD_PATH)) {
@@ -38,7 +38,7 @@ const pool = mysql.createPool({
   port: Number(process.env.DB_PORT || 3306),
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
-  database: process.env.DB_NAME || 'ud_mahatani',
+  database: process.env.DB_NAME || 'umkm_toko_online',
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,
@@ -123,6 +123,18 @@ const authenticateToken = (req, res, next) => {
   }
 };
 
+const optionalAuthenticateToken = (req, _res, next) => {
+  const authHeader = req.headers.authorization;
+  const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  if (!token) return next();
+  try {
+    req.user = jwt.verify(token, JWT_SECRET);
+  } catch {
+    req.user = null;
+  }
+  return next();
+};
+
 const requireAdmin = (req, res, next) => {
   if (!req.user || req.user.role !== 'admin') {
     return res.status(403).json({ success: false, message: 'Akses ditolak. Khusus Admin.' });
@@ -167,7 +179,7 @@ const attachProductImages = async (products) => {
 app.get('/api/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');
-    res.json({ success: true, message: 'UD. Maha Tani API is running', database: 'connected' });
+    res.json({ success: true, message: 'TOKO UMKM API is running', database: 'connected' });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Database connection error', error: err.message });
   }
@@ -350,7 +362,7 @@ app.get('/api/categories', async (req, res) => {
 
 app.post('/api/categories', authenticateToken, requireAdmin, upload.single('image'), async (req, res) => {
   try {
-    const { name, description, icon_name, is_active } = req.body;
+    const { name, description, icon_name, has_membership, membership_fee, is_active } = req.body;
     if (!name || !String(name).trim()) {
       return res.status(400).json({ success: false, message: 'Nama kategori wajib diisi' });
     }
@@ -362,10 +374,12 @@ app.post('/api/categories', authenticateToken, requireAdmin, upload.single('imag
 
     const imageUrl = req.file ? `/uploads/${req.file.filename}` : null;
     const active = is_active === undefined ? 1 : Number(is_active) ? 1 : 0;
+    const hasMembership = Number(has_membership) ? 1 : 0;
+    const fee = hasMembership ? Math.max(0, Number(membership_fee || 20000)) : 0;
 
     const [result] = await pool.query(
-      'INSERT INTO categories (name, slug, description, icon_name, image_url, is_active) VALUES (?, ?, ?, ?, ?, ?)',
-      [cleanName, slug, description ? String(description).trim() : null, icon_name || 'Sprout', imageUrl, active]
+      'INSERT INTO categories (name, slug, description, icon_name, image_url, has_membership, membership_fee, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [cleanName, slug, description ? String(description).trim() : null, icon_name || 'ShoppingBag', imageUrl, hasMembership, fee, active]
     );
 
     const [rows] = await pool.query('SELECT * FROM categories WHERE id = ?', [result.insertId]);
@@ -384,7 +398,7 @@ app.put('/api/categories/:id', authenticateToken, requireAdmin, upload.single('i
     }
 
     const existing = existingRows[0];
-    const { name, description, icon_name, is_active } = req.body;
+    const { name, description, icon_name, has_membership, membership_fee, remove_image, is_active } = req.body;
     if (!name || !String(name).trim()) {
       return res.status(400).json({ success: false, message: 'Nama kategori wajib diisi' });
     }
@@ -398,13 +412,31 @@ app.put('/api/categories/:id', authenticateToken, requireAdmin, upload.single('i
     if (req.file) {
       removeUploadedFile(existing.image_url);
       imageUrl = `/uploads/${req.file.filename}`;
+    } else if (remove_image === '1' || remove_image === 'true') {
+      removeUploadedFile(existing.image_url);
+      imageUrl = null;
     }
 
     const active = is_active === undefined ? existing.is_active : Number(is_active) ? 1 : 0;
+    const hasMembership =
+      has_membership === undefined ? existing.has_membership : Number(has_membership) ? 1 : 0;
+    const fee = hasMembership
+      ? Math.max(0, Number(membership_fee !== undefined ? membership_fee : existing.membership_fee || 20000))
+      : 0;
 
     await pool.query(
-      'UPDATE categories SET name = ?, slug = ?, description = ?, icon_name = ?, image_url = ?, is_active = ? WHERE id = ?',
-      [cleanName, slug, description !== undefined ? description : existing.description, icon_name || existing.icon_name, imageUrl, active, id]
+      'UPDATE categories SET name = ?, slug = ?, description = ?, icon_name = ?, image_url = ?, has_membership = ?, membership_fee = ?, is_active = ? WHERE id = ?',
+      [
+        cleanName,
+        slug,
+        description !== undefined ? description : existing.description,
+        icon_name || existing.icon_name,
+        imageUrl,
+        hasMembership,
+        fee,
+        active,
+        id,
+      ]
     );
 
     const [rows] = await pool.query('SELECT * FROM categories WHERE id = ?', [id]);
@@ -632,7 +664,9 @@ app.get('/api/products', async (req, res) => {
     );
 
     const [rows] = await pool.query(
-      `SELECT p.*, c.name AS category_name, sc.name AS sub_category_name
+      `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
+              c.has_membership AS category_has_membership, c.membership_fee AS category_membership_fee,
+              sc.name AS sub_category_name
        FROM products p
        LEFT JOIN categories c ON p.category_id = c.id
        LEFT JOIN sub_categories sc ON p.sub_category_id = sc.id
@@ -659,7 +693,9 @@ app.get('/api/products/:id', async (req, res) => {
     const { id } = req.params;
     const isNumeric = /^\d+$/.test(id);
     const [rows] = await pool.query(
-      `SELECT p.*, c.name AS category_name, sc.name AS sub_category_name
+      `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
+              c.has_membership AS category_has_membership, c.membership_fee AS category_membership_fee,
+              sc.name AS sub_category_name
        FROM products p
        LEFT JOIN categories c ON p.category_id = c.id
        LEFT JOIN sub_categories sc ON p.sub_category_id = sc.id
@@ -1262,7 +1298,7 @@ app.post('/api/orders', authenticateToken, async (req, res) => {
     const shippingCost = subtotal >= 300000 ? 0 : 15000;
     const totalAmount = subtotal + shippingCost;
     const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const orderCode = `MT-${datePart}-${Math.floor(100 + Math.random() * 900)}`;
+    const orderCode = `UMKM-${datePart}-${Math.floor(100 + Math.random() * 900)}`;
 
     const [orderResult] = await conn.query(
       `INSERT INTO orders
@@ -1388,6 +1424,10 @@ app.get('/api/admin/stats', authenticateToken, requireAdmin, async (_req, res) =
     const [[revenueRow]] = await pool.query(
       "SELECT COALESCE(SUM(total_amount), 0) AS total FROM orders WHERE status IN ('paid', 'processing', 'shipped', 'completed')"
     );
+    const [[memberCount]] = await pool.query('SELECT COUNT(*) AS total FROM memberships');
+    const [[pendingMemberCount]] = await pool.query(
+      "SELECT COUNT(*) AS total FROM memberships WHERE status = 'pending'"
+    );
     const [recentOrders] = await pool.query(
       `SELECT o.id, o.order_code, o.recipient_name, o.total_amount, o.status, o.created_at
        FROM orders o ORDER BY o.created_at DESC LIMIT 5`
@@ -1402,6 +1442,8 @@ app.get('/api/admin/stats', authenticateToken, requireAdmin, async (_req, res) =
         total_orders: orderCount.total,
         pending_orders: pendingCount.total,
         total_revenue: Number(revenueRow.total),
+        total_memberships: memberCount.total,
+        pending_memberships: pendingMemberCount.total,
         recent_orders: recentOrders.map((o) => ({ ...o, total_amount: Number(o.total_amount) })),
       },
     });
@@ -1411,28 +1453,317 @@ app.get('/api/admin/stats', authenticateToken, requireAdmin, async (_req, res) =
 });
 
 // ==========================================================
-// Banners Routes
+// Memberships Routes (Member Buah & Sayur Rp 20.000/bulan)
 // ==========================================================
-const ensureBannersTable = async () => {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS banners (
-      id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-      title VARCHAR(160) NOT NULL,
-      subtitle VARCHAR(255) DEFAULT NULL,
-      image_url VARCHAR(255) NOT NULL,
-      link_url VARCHAR(255) DEFAULT NULL,
-      sort_order INT NOT NULL DEFAULT 0,
-      is_active TINYINT(1) NOT NULL DEFAULT 1,
-      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-      PRIMARY KEY (id)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-  `);
+const maskName = (name) => {
+  const parts = String(name || '').trim().split(/\s+/);
+  return parts
+    .map((p) => (p.length <= 2 ? p : `${p.slice(0, 2)}${'*'.repeat(Math.min(4, p.length - 2))}`))
+    .join(' ');
 };
 
+app.get('/api/memberships/check', async (req, res) => {
+  try {
+    const nik = String(req.query.nik || '').replace(/\D/g, '');
+    if (!/^\d{16}$/.test(nik)) {
+      return res.status(400).json({ success: false, message: 'NIK KTP harus 16 digit angka' });
+    }
+    const [rows] = await pool.query(
+      `SELECT m.id, m.member_code, m.ktp_name, m.payment_method, m.monthly_fee, m.status, m.started_at, m.expires_at, m.created_at,
+              c.name AS category_name
+       FROM memberships m
+       LEFT JOIN categories c ON m.category_id = c.id
+       WHERE m.nik = ?`,
+      [nik]
+    );
+    if (rows.length === 0) {
+      return res.json({ success: true, data: null });
+    }
+    const row = rows[0];
+    res.json({
+      success: true,
+      data: {
+        member_code: row.member_code,
+        masked_name: maskName(row.ktp_name),
+        category_name: row.category_name || 'Buah & Sayur',
+        payment_method: row.payment_method,
+        monthly_fee: Number(row.monthly_fee),
+        status: row.status,
+        started_at: row.started_at,
+        expires_at: row.expires_at,
+        created_at: row.created_at,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memeriksa status member', error: err.message });
+  }
+});
+
+app.get('/api/memberships/my', authenticateToken, async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT m.*, c.name AS category_name, pa.bank_name AS store_bank_name
+       FROM memberships m
+       LEFT JOIN categories c ON m.category_id = c.id
+       LEFT JOIN payment_accounts pa ON m.payment_account_id = pa.id
+       WHERE m.user_id = ?
+       ORDER BY m.created_at DESC`,
+      [req.user.id]
+    );
+    res.json({
+      success: true,
+      data: rows.map((r) => ({ ...r, monthly_fee: Number(r.monthly_fee) })),
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat keanggotaan Anda', error: err.message });
+  }
+});
+
+app.get('/api/memberships', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { page, limit, offset } = parsePagination(req.query);
+    const search = req.query.search ? String(req.query.search).trim() : '';
+    const status = req.query.status ? String(req.query.status).trim() : '';
+    const paymentMethod = req.query.payment_method ? String(req.query.payment_method).trim() : '';
+
+    const sortMap = {
+      newest: 'm.created_at DESC',
+      oldest: 'm.created_at ASC',
+      name_asc: 'm.ktp_name ASC',
+    };
+    const orderBy = sortMap[req.query.sort] || 'm.created_at DESC';
+
+    const where = [];
+    const params = [];
+
+    if (search) {
+      where.push('(m.ktp_name LIKE ? OR m.nik LIKE ? OR m.member_code LIKE ? OR m.phone LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+    }
+    if (status) {
+      where.push('m.status = ?');
+      params.push(status);
+    }
+    if (paymentMethod) {
+      where.push('m.payment_method = ?');
+      params.push(paymentMethod);
+    }
+
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const [[countRow]] = await pool.query(`SELECT COUNT(*) AS total FROM memberships m ${whereSql}`, params);
+
+    const [rows] = await pool.query(
+      `SELECT m.*, c.name AS category_name, u.email AS user_email, pa.bank_name AS store_bank_name
+       FROM memberships m
+       LEFT JOIN categories c ON m.category_id = c.id
+       LEFT JOIN users u ON m.user_id = u.id
+       LEFT JOIN payment_accounts pa ON m.payment_account_id = pa.id
+       ${whereSql}
+       ORDER BY ${orderBy}
+       LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+
+    res.json({
+      success: true,
+      data: rows.map((r) => ({ ...r, monthly_fee: Number(r.monthly_fee) })),
+      pagination: buildPaginationResponse(page, limit, countRow.total),
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat data member', error: err.message });
+  }
+});
+
+app.post('/api/memberships', optionalAuthenticateToken, upload.single('payment_proof'), async (req, res) => {
+  try {
+    const {
+      category_id,
+      ktp_name,
+      nik,
+      phone,
+      payment_method,
+      atm_bank_name,
+      atm_account_number,
+      payment_account_id,
+      notes,
+    } = req.body;
+
+    const cleanName = String(ktp_name || '').trim();
+    const cleanNik = String(nik || '').replace(/\D/g, '');
+    const cleanPhone = String(phone || '').trim();
+    const payMethod = payment_method === 'potongan_atm' ? 'potongan_atm' : 'potongan_manual';
+
+    if (cleanName.length < 3) {
+      return res.status(400).json({ success: false, message: 'Nama lengkap sesuai KTP wajib diisi (minimal 3 karakter)' });
+    }
+    if (!/^\d{16}$/.test(cleanNik)) {
+      return res.status(400).json({ success: false, message: 'Nomor Induk KTP (NIK) wajib tepat 16 digit angka' });
+    }
+    if (!cleanPhone || cleanPhone.replace(/\D/g, '').length < 8) {
+      return res.status(400).json({ success: false, message: 'Nomor WhatsApp / HP yang aktif wajib diisi' });
+    }
+
+    if (payMethod === 'potongan_atm') {
+      if (!atm_bank_name || !String(atm_bank_name).trim() || !atm_account_number || !String(atm_account_number).trim()) {
+        return res.status(400).json({
+          success: false,
+          message: 'Nama bank dan nomor rekening/kartu ATM wajib diisi untuk potongan langsung ATM',
+        });
+      }
+    }
+
+    let monthlyFee = 20000;
+    let resolvedCategoryId = category_id ? Number(category_id) : null;
+    if (resolvedCategoryId) {
+      const [catRows] = await pool.query('SELECT id, membership_fee FROM categories WHERE id = ?', [resolvedCategoryId]);
+      if (catRows.length > 0 && Number(catRows[0].membership_fee) > 0) {
+        monthlyFee = Number(catRows[0].membership_fee);
+      } else if (catRows.length === 0) {
+        resolvedCategoryId = null;
+      }
+    }
+
+    const proofUrl = req.file ? `/uploads/${req.file.filename}` : null;
+    const [existingRows] = await pool.query('SELECT * FROM memberships WHERE nik = ?', [cleanNik]);
+
+    if (existingRows.length > 0) {
+      const existing = existingRows[0];
+      if (existing.status === 'pending' || existing.status === 'active') {
+        if (req.file) removeUploadedFile(proofUrl);
+        return res.status(409).json({
+          success: false,
+          message: `NIK ${cleanNik} sudah terdaftar sebagai member (${existing.status === 'active' ? 'Aktif' : 'Menunggu Verifikasi'}). Satu NIK hanya berlaku untuk 1 pendaftaran.`,
+        });
+      }
+
+      if (proofUrl) removeUploadedFile(existing.payment_proof_url);
+      await pool.query(
+        `UPDATE memberships
+         SET user_id = ?, category_id = ?, ktp_name = ?, phone = ?, payment_method = ?,
+             atm_bank_name = ?, atm_account_number = ?, payment_account_id = ?,
+             payment_proof_url = COALESCE(?, payment_proof_url), monthly_fee = ?,
+             status = 'pending', notes = ?, started_at = NULL, expires_at = NULL
+         WHERE id = ?`,
+        [
+          req.user?.id || existing.user_id || null,
+          resolvedCategoryId,
+          cleanName,
+          cleanPhone,
+          payMethod,
+          payMethod === 'potongan_atm' ? String(atm_bank_name).trim() : null,
+          payMethod === 'potongan_atm' ? String(atm_account_number).trim() : null,
+          payMethod === 'potongan_manual' && payment_account_id ? Number(payment_account_id) : null,
+          proofUrl,
+          monthlyFee,
+          notes ? String(notes).trim() : null,
+          existing.id,
+        ]
+      );
+      const [updatedRows] = await pool.query('SELECT * FROM memberships WHERE id = ?', [existing.id]);
+      return res.status(201).json({
+        success: true,
+        message: 'Pendaftaran ulang member berhasil dikirim dan menunggu verifikasi admin',
+        data: { ...updatedRows[0], monthly_fee: Number(updatedRows[0].monthly_fee) },
+      });
+    }
+
+    const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const memberCode = `MBR-${datePart}-${Math.floor(100 + Math.random() * 900)}`;
+
+    const [result] = await pool.query(
+      `INSERT INTO memberships
+       (member_code, user_id, category_id, ktp_name, nik, phone, payment_method,
+        atm_bank_name, atm_account_number, payment_account_id, payment_proof_url, monthly_fee, status, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+      [
+        memberCode,
+        req.user?.id || null,
+        resolvedCategoryId,
+        cleanName,
+        cleanNik,
+        cleanPhone,
+        payMethod,
+        payMethod === 'potongan_atm' ? String(atm_bank_name).trim() : null,
+        payMethod === 'potongan_atm' ? String(atm_account_number).trim() : null,
+        payMethod === 'potongan_manual' && payment_account_id ? Number(payment_account_id) : null,
+        proofUrl,
+        monthlyFee,
+        notes ? String(notes).trim() : null,
+      ]
+    );
+
+    const [createdRows] = await pool.query('SELECT * FROM memberships WHERE id = ?', [result.insertId]);
+    res.status(201).json({
+      success: true,
+      message: 'Pendaftaran member berhasil dikirim! Admin akan memverifikasi data Anda.',
+      data: { ...createdRows[0], monthly_fee: Number(createdRows[0].monthly_fee) },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal mendaftar member', error: err.message });
+  }
+});
+
+app.patch('/api/memberships/:id/status', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, notes } = req.body;
+    const allowed = ['pending', 'active', 'expired', 'rejected'];
+    if (!allowed.includes(status)) {
+      return res.status(400).json({ success: false, message: 'Status keanggotaan tidak valid' });
+    }
+
+    const [rows] = await pool.query('SELECT * FROM memberships WHERE id = ?', [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Data member tidak ditemukan' });
+    }
+
+    if (status === 'active') {
+      await pool.query(
+        `UPDATE memberships
+         SET status = ?, notes = COALESCE(?, notes),
+             started_at = COALESCE(started_at, NOW()),
+             expires_at = DATE_ADD(NOW(), INTERVAL 1 MONTH)
+         WHERE id = ?`,
+        [status, notes !== undefined ? notes : null, id]
+      );
+    } else {
+      await pool.query(
+        'UPDATE memberships SET status = ?, notes = COALESCE(?, notes) WHERE id = ?',
+        [status, notes !== undefined ? notes : null, id]
+      );
+    }
+
+    const [updated] = await pool.query('SELECT * FROM memberships WHERE id = ?', [id]);
+    res.json({
+      success: true,
+      message: 'Status keanggotaan diperbarui',
+      data: { ...updated[0], monthly_fee: Number(updated[0].monthly_fee) },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memperbarui status member', error: err.message });
+  }
+});
+
+app.delete('/api/memberships/:id', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [rows] = await pool.query('SELECT * FROM memberships WHERE id = ?', [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Data member tidak ditemukan' });
+    }
+    removeUploadedFile(rows[0].payment_proof_url);
+    await pool.query('DELETE FROM memberships WHERE id = ?', [id]);
+    res.json({ success: true, message: 'Data member berhasil dihapus' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal menghapus data member', error: err.message });
+  }
+});
+
+// ==========================================================
+// Banners Routes
+// ==========================================================
 app.get('/api/banners', async (req, res) => {
   try {
-    await ensureBannersTable();
     const { page, limit, offset } = parsePagination(req.query);
     const search = req.query.search ? String(req.query.search).trim() : '';
     const activeOnly = req.query.active_only === 'true' || req.query.active_only === '1';
@@ -1474,11 +1805,7 @@ app.get('/api/banners', async (req, res) => {
 
 app.post('/api/banners', authenticateToken, requireAdmin, upload.single('image'), async (req, res) => {
   try {
-    await ensureBannersTable();
     const { title, subtitle, link_url, sort_order, is_active } = req.body;
-    if (!title || !String(title).trim()) {
-      return res.status(400).json({ success: false, message: 'Judul banner wajib diisi' });
-    }
     if (!req.file) {
       return res.status(400).json({ success: false, message: 'Gambar banner wajib diunggah' });
     }
@@ -1489,10 +1816,10 @@ app.post('/api/banners', authenticateToken, requireAdmin, upload.single('image')
     const [result] = await pool.query(
       'INSERT INTO banners (title, subtitle, image_url, link_url, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?)',
       [
-        String(title).trim(),
-        subtitle ? String(subtitle).trim() : null,
+        title && String(title).trim() ? String(title).trim() : null,
+        subtitle && String(subtitle).trim() ? String(subtitle).trim() : null,
         imageUrl,
-        link_url ? String(link_url).trim() : null,
+        link_url && String(link_url).trim() ? String(link_url).trim() : null,
         Number(sort_order || 0),
         active,
       ]
@@ -1507,7 +1834,6 @@ app.post('/api/banners', authenticateToken, requireAdmin, upload.single('image')
 
 app.put('/api/banners/:id', authenticateToken, requireAdmin, upload.single('image'), async (req, res) => {
   try {
-    await ensureBannersTable();
     const { id } = req.params;
     const [existingRows] = await pool.query('SELECT * FROM banners WHERE id = ?', [id]);
     if (existingRows.length === 0) {
@@ -1516,9 +1842,6 @@ app.put('/api/banners/:id', authenticateToken, requireAdmin, upload.single('imag
     const existing = existingRows[0];
 
     const { title, subtitle, link_url, sort_order, is_active } = req.body;
-    if (!title || !String(title).trim()) {
-      return res.status(400).json({ success: false, message: 'Judul banner wajib diisi' });
-    }
 
     let imageUrl = existing.image_url;
     if (req.file) {
@@ -1531,10 +1854,10 @@ app.put('/api/banners/:id', authenticateToken, requireAdmin, upload.single('imag
     await pool.query(
       'UPDATE banners SET title = ?, subtitle = ?, image_url = ?, link_url = ?, sort_order = ?, is_active = ? WHERE id = ?',
       [
-        String(title).trim(),
-        subtitle !== undefined ? (subtitle ? String(subtitle).trim() : null) : existing.subtitle,
+        title !== undefined ? (title && String(title).trim() ? String(title).trim() : null) : existing.title,
+        subtitle !== undefined ? (subtitle && String(subtitle).trim() ? String(subtitle).trim() : null) : existing.subtitle,
         imageUrl,
-        link_url !== undefined ? (link_url ? String(link_url).trim() : null) : existing.link_url,
+        link_url !== undefined ? (link_url && String(link_url).trim() ? String(link_url).trim() : null) : existing.link_url,
         sort_order !== undefined ? Number(sort_order || 0) : existing.sort_order,
         active,
         id,
@@ -1550,7 +1873,6 @@ app.put('/api/banners/:id', authenticateToken, requireAdmin, upload.single('imag
 
 app.delete('/api/banners/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    await ensureBannersTable();
     const { id } = req.params;
     const [rows] = await pool.query('SELECT * FROM banners WHERE id = ?', [id]);
     if (rows.length === 0) {
@@ -1567,30 +1889,8 @@ app.delete('/api/banners/:id', authenticateToken, requireAdmin, async (req, res)
 // ==========================================================
 // Store Settings Routes
 // ==========================================================
-const ensureSettingsTable = async () => {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS store_settings (
-      id TINYINT UNSIGNED NOT NULL DEFAULT 1,
-      store_name VARCHAR(120) NOT NULL DEFAULT 'UD. Maha Tani',
-      tagline VARCHAR(180) DEFAULT 'Toko Obat & Pupuk Pertanian • Sejak 2019',
-      address TEXT DEFAULT NULL,
-      phone VARCHAR(40) DEFAULT NULL,
-      instagram_url VARCHAR(255) DEFAULT NULL,
-      tiktok_url VARCHAR(255) DEFAULT NULL,
-      facebook_url VARCHAR(255) DEFAULT NULL,
-      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-      PRIMARY KEY (id)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-  `);
-  await pool.query(
-    `INSERT IGNORE INTO store_settings (id, store_name, tagline, address, phone)
-     VALUES (1, 'UD. Maha Tani', 'Toko Obat & Pupuk Pertanian • Sejak 2019', 'Jl. Raya Siwatu, Wonotunggal, Kab. Batang, Jawa Tengah', '081229001234')`
-  );
-};
-
 app.get('/api/settings', async (_req, res) => {
   try {
-    await ensureSettingsTable();
     const [rows] = await pool.query('SELECT * FROM store_settings WHERE id = 1');
     res.json({ success: true, data: rows[0] || null });
   } catch (err) {
@@ -1600,7 +1900,6 @@ app.get('/api/settings', async (_req, res) => {
 
 app.put('/api/settings', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    await ensureSettingsTable();
     const { store_name, tagline, address, phone, instagram_url, tiktok_url, facebook_url } = req.body;
     if (!store_name || !String(store_name).trim()) {
       return res.status(400).json({ success: false, message: 'Nama toko wajib diisi' });
@@ -1637,5 +1936,5 @@ app.use((err, _req, res, _next) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`UD. Maha Tani API listening on http://localhost:${PORT}`);
+  console.log(`TOKO UMKM API listening on http://localhost:${PORT}`);
 });

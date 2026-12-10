@@ -15,6 +15,7 @@ import {
   ChevronRight,
   Image as ImageIcon,
   Settings,
+  Users,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { LoadingSpinner } from './LoadingState';
@@ -39,6 +40,7 @@ const MENU_GROUPS = [
     group: 'Transaksi & Pembayaran',
     items: [
       { to: '/admin/pesanan', label: 'Pesanan', icon: ShoppingBag },
+      { to: '/admin/member', label: 'Member Buah & Sayur', icon: Users },
       { to: '/admin/pembayaran', label: 'Rekening & QRIS', icon: CreditCard },
     ],
   },
@@ -85,7 +87,7 @@ export default function AdminLayout({ title = 'Dashboard', children }) {
         />
       )}
 
-      {/* Dark Forest-Green Admin Sidebar */}
+      {/* Dark Navy Admin Sidebar */}
       <aside
         className={`fixed lg:sticky top-0 left-0 z-50 h-screen bg-brand-950 text-white flex flex-col transition-all duration-300 ease-in-out shrink-0 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
@@ -95,13 +97,13 @@ export default function AdminLayout({ title = 'Dashboard', children }) {
           <Link to="/admin" className="flex items-center gap-2.5 min-w-0">
             <img
               src="/logo.png"
-              alt="UD. Maha Tani"
+              alt="TOKO UMKM"
               className="w-9 h-9 object-contain shrink-0 bg-white rounded-full p-0.5"
             />
             {!collapsed && (
               <div className="min-w-0">
                 <span className="block text-sm font-bold text-white truncate">
-                  UD. Maha Tani
+                  TOKO UMKM
                 </span>
                 <span className="block text-[10px] font-medium text-brand-300 uppercase tracking-wider">
                   Admin Panel

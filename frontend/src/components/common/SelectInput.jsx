@@ -5,26 +5,26 @@ const customStyles = {
     ...base,
     minHeight: '40px',
     borderRadius: '0.75rem',
-    borderColor: state.isFocused ? '#16a34a' : '#e2e8f0',
-    boxShadow: state.isFocused ? '0 0 0 2px rgba(22, 163, 74, 0.18)' : 'none',
+    borderColor: state.isFocused ? '#2563eb' : '#e2e8f0',
+    boxShadow: state.isFocused ? '0 0 0 2px rgba(37, 99, 235, 0.18)' : 'none',
     backgroundColor: state.isDisabled ? '#f8fafc' : '#ffffff',
     fontSize: '0.875rem',
     '&:hover': {
-      borderColor: state.isFocused ? '#16a34a' : '#cbd5e1',
+      borderColor: state.isFocused ? '#2563eb' : '#cbd5e1',
     },
   }),
   option: (base, state) => ({
     ...base,
     fontSize: '0.875rem',
     backgroundColor: state.isSelected
-      ? '#15803d'
+      ? '#1d4ed8'
       : state.isFocused
-      ? '#f0fdf4'
+      ? '#eff6ff'
       : '#ffffff',
     color: state.isSelected ? '#ffffff' : '#1e293b',
     cursor: 'pointer',
     '&:active': {
-      backgroundColor: '#166534',
+      backgroundColor: '#1e40af',
     },
   }),
   menu: (base) => ({

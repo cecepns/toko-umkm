@@ -8,6 +8,7 @@ import {
   FolderTree,
   GitBranch,
   ArrowRight,
+  Users,
 } from 'lucide-react';
 import { API_ENDPOINTS } from '@/utils/endpoints';
 import { requestGet } from '@/utils/request';
@@ -57,7 +58,13 @@ export default function AdminDashboardPage() {
           label: 'Total Produk',
           value: stats.total_products,
           icon: Package,
-          color: 'bg-emerald-50 text-emerald-700',
+          color: 'bg-sky-50 text-sky-700',
+        },
+        {
+          label: 'Member Buah & Sayur',
+          value: stats.total_memberships || 0,
+          icon: Users,
+          color: 'bg-rose-50 text-rose-700',
         },
       ]
     : [];
@@ -68,7 +75,7 @@ export default function AdminDashboardPage() {
         <LoadingSpinner text="Memuat ringkasan toko..." />
       ) : (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             {cards.map((card) => {
               const Icon = card.icon;
               return (

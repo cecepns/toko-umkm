@@ -1,17 +1,20 @@
 -- ==========================================================
--- Database Schema & Sample Data: UD. Maha Tani
--- Toko Obat dan Pupuk Pertanian - Siwatu, Wonotunggal, Batang
+-- Database Schema & Sample Data: TOKO UMKM
+-- Toko Online Kebutuhan Harian & Produk UMKM
+-- Gang Nyilapda Kriya, RT.30/RW.07, Desa Tugu Lor, Kec. Sliyeg, Kab. Indramayu, Jawa Barat 45281
 -- ==========================================================
 
-CREATE DATABASE IF NOT EXISTS `ud_mahatani`
+CREATE DATABASE IF NOT EXISTS `umkm_toko_online`
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
 
-USE `ud_mahatani`;
+USE `umkm_toko_online`;
 
 -- ----------------------------------------------------------
--- 1. Users Table (Admin & Pembeli)
+-- Drop tables in reverse foreign-key order
 -- ----------------------------------------------------------
+DROP TABLE IF EXISTS `banners`;
+DROP TABLE IF EXISTS `memberships`;
 DROP TABLE IF EXISTS `order_items`;
 DROP TABLE IF EXISTS `orders`;
 DROP TABLE IF EXISTS `payment_accounts`;
@@ -21,6 +24,9 @@ DROP TABLE IF EXISTS `sub_categories`;
 DROP TABLE IF EXISTS `categories`;
 DROP TABLE IF EXISTS `users`;
 
+-- ----------------------------------------------------------
+-- 1. Users Table (Admin & Pembeli)
+-- ----------------------------------------------------------
 CREATE TABLE `users` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `name` VARCHAR(120) NOT NULL,
@@ -36,15 +42,17 @@ CREATE TABLE `users` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------
--- 2. Categories Table
+-- 2. Categories Table (with icon upload & membership link)
 -- ----------------------------------------------------------
 CREATE TABLE `categories` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `name` VARCHAR(100) NOT NULL,
   `slug` VARCHAR(120) NOT NULL,
   `description` VARCHAR(255) DEFAULT NULL,
-  `icon_name` VARCHAR(60) DEFAULT 'Sprout',
+  `icon_name` VARCHAR(60) DEFAULT 'ShoppingBag',
   `image_url` VARCHAR(255) DEFAULT NULL,
+  `has_membership` TINYINT(1) NOT NULL DEFAULT 0,
+  `membership_fee` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
   `is_active` TINYINT(1) NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -198,9 +206,48 @@ CREATE TABLE `order_items` (
     ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ----------------------------------------------------------
+-- 9. Memberships Table (Member Buah & Sayur - Rp 20.000/bulan)
+-- ----------------------------------------------------------
+CREATE TABLE `memberships` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `member_code` VARCHAR(40) NOT NULL,
+  `user_id` INT UNSIGNED DEFAULT NULL,
+  `category_id` INT UNSIGNED DEFAULT NULL,
+  `ktp_name` VARCHAR(120) NOT NULL,
+  `nik` VARCHAR(16) NOT NULL,
+  `phone` VARCHAR(30) DEFAULT NULL,
+  `payment_method` ENUM('potongan_atm', 'potongan_manual') NOT NULL DEFAULT 'potongan_manual',
+  `atm_bank_name` VARCHAR(80) DEFAULT NULL,
+  `atm_account_number` VARCHAR(60) DEFAULT NULL,
+  `payment_account_id` INT UNSIGNED DEFAULT NULL,
+  `payment_proof_url` VARCHAR(255) DEFAULT NULL,
+  `monthly_fee` DECIMAL(12, 2) NOT NULL DEFAULT 20000.00,
+  `status` ENUM('pending', 'active', 'expired', 'rejected') NOT NULL DEFAULT 'pending',
+  `notes` TEXT DEFAULT NULL,
+  `started_at` TIMESTAMP NULL DEFAULT NULL,
+  `expires_at` TIMESTAMP NULL DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_memberships_code` (`member_code`),
+  UNIQUE KEY `uk_memberships_nik` (`nik`),
+  KEY `idx_memberships_user` (`user_id`),
+  KEY `idx_memberships_status` (`status`),
+  CONSTRAINT `fk_memberships_user`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+    ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_memberships_category`
+    FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`)
+    ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_memberships_payment_account`
+    FOREIGN KEY (`payment_account_id`) REFERENCES `payment_accounts` (`id`)
+    ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `banners` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `title` VARCHAR(160) NOT NULL,
+  `title` VARCHAR(160) DEFAULT NULL,
   `subtitle` VARCHAR(255) DEFAULT NULL,
   `image_url` VARCHAR(255) NOT NULL,
   `link_url` VARCHAR(255) DEFAULT NULL,
@@ -213,8 +260,8 @@ CREATE TABLE IF NOT EXISTS `banners` (
 
 CREATE TABLE IF NOT EXISTS `store_settings` (
   `id` TINYINT UNSIGNED NOT NULL DEFAULT 1,
-  `store_name` VARCHAR(120) NOT NULL DEFAULT 'UD. Maha Tani',
-  `tagline` VARCHAR(180) DEFAULT 'Toko Obat & Pupuk Pertanian • Sejak 2019',
+  `store_name` VARCHAR(120) NOT NULL DEFAULT 'TOKO UMKM',
+  `tagline` VARCHAR(180) DEFAULT 'Belanja Kebutuhan Harian & Produk UMKM Terlengkap',
   `address` TEXT DEFAULT NULL,
   `phone` VARCHAR(40) DEFAULT NULL,
   `instagram_url` VARCHAR(255) DEFAULT NULL,
@@ -225,7 +272,7 @@ CREATE TABLE IF NOT EXISTS `store_settings` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO `store_settings` (`id`, `store_name`, `tagline`, `address`, `phone`) VALUES
-(1, 'UD. Maha Tani', 'Toko Obat & Pupuk Pertanian • Sejak 2019', 'Jl. Raya Siwatu, Wonotunggal, Kab. Batang, Jawa Tengah', '081229001234');
+(1, 'TOKO UMKM', 'Belanja Kebutuhan Harian & Produk UMKM Terlengkap', 'Gang Nyilapda Kriya, RT.30/RW.07, Desa Tugu Lor, Kec. Sliyeg, Kab. Indramayu, Jawa Barat 45281, Indonesia', '081229001234');
 
 -- ==========================================================
 -- Sample Seed Data
@@ -234,52 +281,54 @@ INSERT INTO `store_settings` (`id`, `store_name`, `tagline`, `address`, `phone`)
 -- Password untuk admin@mahatani.id: admin123
 -- Password untuk budi@petani.id: pembeli123
 INSERT INTO `users` (`id`, `name`, `email`, `phone`, `password_hash`, `role`, `address`) VALUES
-(1, 'Admin UD. Maha Tani', 'admin@mahatani.id', '081229001234', '$2a$10$5kJcjwMfpacrAZgpgnkkjO9RAr7PMu.fudAJZk8ycZUWJZ6ML5ZaC', 'admin', 'Jl. Raya Siwatu, Wonotunggal, Kab. Batang, Jawa Tengah'),
-(2, 'Budi Santoso', 'budi@petani.id', '085641234567', '$2a$10$GtxH6T2vNKubbviD0LsOMO3yKWPHc1DB7sNchag/d7frE1RiH/JlK', 'buyer', 'Desa Brokoh, Kec. Wonotunggal, Kab. Batang');
+(1, 'Admin TOKO UMKM', 'admin@mahatani.id', '081229001234', '$2a$10$5kJcjwMfpacrAZgpgnkkjO9RAr7PMu.fudAJZk8ycZUWJZ6ML5ZaC', 'admin', 'Gang Nyilapda Kriya, RT.30/RW.07, Desa Tugu Lor, Kec. Sliyeg, Kab. Indramayu, Jawa Barat 45281, Indonesia'),
+(2, 'Siti Aminah', 'budi@petani.id', '085641234567', '$2a$10$GtxH6T2vNKubbviD0LsOMO3yKWPHc1DB7sNchag/d7frE1RiH/JlK', 'buyer', 'Desa Tugu Lor, Kec. Sliyeg, Kab. Indramayu');
 
-INSERT INTO `categories` (`id`, `name`, `slug`, `description`, `icon_name`, `is_active`) VALUES
-(1, 'Pupuk & Nutrisi', 'pupuk-nutrisi', 'Pupuk makro, mikro, organik, dan ZPT tanaman', 'Sprout', 1),
-(2, 'Obat Pertanian', 'obat-pertanian', 'Fungisida, insektisida, herbisida, dan bakterisida', 'ShieldCheck', 1),
-(3, 'Benih Unggul', 'benih-unggul', 'Benih padi, hortikultura, dan sayuran berkualitas', 'Wheat', 1),
-(4, 'Alat Semprot & Tani', 'alat-semprot-tani', 'Tangki sprayer elektrik, manual, dan perlengkapan kebun', 'Wrench', 1),
-(5, 'Hidroponik', 'hidroponik', 'Nutrisi AB Mix, netpot, rockwool, dan instalasi', 'Droplets', 1),
-(6, 'Mulsa & Media Tanam', 'mulsa-media-tanam', 'Plastik mulsa perak hitam, cocopeat, sekam bakar', 'Layers', 1);
+INSERT INTO `categories` (`id`, `name`, `slug`, `description`, `icon_name`, `image_url`, `has_membership`, `membership_fee`, `is_active`) VALUES
+(1, 'Buah & Sayur', 'buah-sayur', 'Buah segar, sayuran harian, dan program member hemat bulanan', 'Apple', '/uploads/samples/cat-buah-sayur.png', 1, 20000.00, 1),
+(2, 'Sembako & Harian', 'sembako-harian', 'Beras, minyak goreng, gula, telur, dan kebutuhan pokok', 'ShoppingBasket', '/uploads/samples/cat-sembako.png', 0, 0.00, 1),
+(3, 'Makanan & Minuman', 'makanan-minuman', 'Kuliner UMKM, camilan khas, kopi, dan minuman segar', 'Utensils', '/uploads/samples/cat-kuliner.png', 0, 0.00, 1),
+(4, 'Fashion & Aksesoris', 'fashion-aksesoris', 'Pakaian pria wanita, sepatu, tas, dan aksesoris harian', 'Shirt', '/uploads/samples/cat-fashion.png', 0, 0.00, 1),
+(5, 'Rumah Tangga', 'rumah-tangga', 'Perlengkapan dapur, kebersihan, dan kebutuhan rumah', 'Home', '/uploads/samples/cat-rumah-tangga.png', 0, 0.00, 1),
+(6, 'Elektronik & Gadget', 'elektronik-gadget', 'Aksesoris HP, lampu LED, dan peralatan elektronik praktis', 'Smartphone', '/uploads/samples/cat-elektronik.png', 0, 0.00, 1);
 
 INSERT INTO `sub_categories` (`id`, `category_id`, `name`, `slug`, `description`, `is_active`) VALUES
-(1, 1, 'Pupuk NPK & Urea', 'pupuk-npk-urea', 'Pupuk majemuk NPK dan nitrogen untuk fase vegetatif & generatif', 1),
-(2, 1, 'Pupuk Daun & ZPT', 'pupuk-daun-zpt', 'Pupuk cair daun dan zat pengatur tumbuh', 1),
-(3, 2, 'Fungisida', 'fungisida', 'Pengendali penyakit jamur pada tanaman pangan & hortikultura', 1),
-(4, 2, 'Insektisida', 'insektisida', 'Pengendali hama ulat, wereng, thrips, dan kutu daun', 1),
-(5, 2, 'Herbisida', 'herbisida', 'Pembasmi gulma selektif dan non-selektif', 1),
-(6, 3, 'Benih Sayuran', 'benih-sayuran', 'Benih cabai, bawang merah, tomat, dan terong', 1),
-(7, 3, 'Benih Padi & Jagung', 'benih-padi-jagung', 'Benih padi hibrida dan inbrida tahan hama', 1),
-(8, 4, 'Sprayer Elektrik', 'sprayer-elektrik', 'Tangki semprot baterai kapasitas 16 liter', 1),
-(9, 4, 'Nozzle & Sparepart', 'nozzle-sparepart', 'Spuyer kabut, selang, dan aki sprayer', 1),
-(10, 5, 'Nutrisi AB Mix', 'nutrisi-ab-mix', 'Nutrisi lengkap hidroponik daun dan buah', 1),
-(11, 6, 'Plastik Mulsa', 'plastik-mulsa', 'Mulsa plastik perak hitam berbagai ukuran', 1),
-(12, 6, 'Media Tanam Organik', 'media-tanam-organik', 'Cocopeat, kompos, dan sekam bakar steril', 1);
+(1, 1, 'Buah Segar', 'buah-segar', 'Mangga Indramayu, pisang, apel, jeruk, dan buah lokal segar', 1),
+(2, 1, 'Sayuran Harian', 'sayuran-harian', 'Bayam, kangkung, wortel, tomat, dan bumbu dapur segar', 1),
+(3, 2, 'Beras & Minyak', 'beras-minyak', 'Beras premium, minyak goreng kemasan, dan tepung', 1),
+(4, 2, 'Gula, Kopi & Teh', 'gula-kopi-teh', 'Kebutuhan dapur harian keluarga', 1),
+(5, 3, 'Camilan & Keripik UMKM', 'camilan-keripik-umkm', 'Keripik mangga, kerupuk melarat, dan aneka snack UMKM', 1),
+(6, 3, 'Minuman Kemasan', 'minuman-kemasan', 'Sirup, sari buah, dan minuman siap saji', 1),
+(7, 4, 'Pakaian & Kaos', 'pakaian-kaos', 'Kaos, kemeja, dan busana harian nyaman', 1),
+(8, 4, 'Sepatu & Tas', 'sepatu-tas', 'Sneakers, sandal, dan tas kasual', 1),
+(9, 5, 'Peralatan Dapur', 'peralatan-dapur', 'Wajan, panci, wadah makanan, dan alat masak', 1),
+(10, 5, 'Kebersihan Rumah', 'kebersihan-rumah', 'Deterjen, sabun cuci piring, dan pewangi', 1),
+(11, 6, 'Aksesoris HP', 'aksesoris-hp', 'Kabel data, charger, powerbank, dan headset', 1),
+(12, 6, 'Peralatan Rumah Elektronik', 'peralatan-rumah-elektronik', 'Lampu LED, kipas mini, dan setrika', 1);
 
 INSERT INTO `products` (`id`, `category_id`, `sub_category_id`, `name`, `slug`, `sku`, `price`, `discount_price`, `stock`, `unit`, `weight_gram`, `description`, `is_featured`, `is_active`, `sold_count`) VALUES
-(1, 3, 6, 'Benih Bawang Merah Merdeka F1 50 Gram', 'benih-bawang-merah-merdeka-f1-50g', 'BNH-MRD-50', 225000, 210000, 42, '50 Gram', 100, 'Benih bawang merah unggulan tahan penyakit layu fusarium, umbi besar dan merah cerah. Cocok ditanam di dataran rendah hingga menengah.', 1, 1, 84),
-(2, 2, 3, 'Abado 80 WP Fungisida Sistemik 100 Gram', 'abado-80-wp-fungisida-100g', 'OBT-ABD-100', 48000, 42000, 65, '100 Gram', 150, 'Fungisida protektif dan kuratif berbentuk tepung yang dapat disuspensikan untuk mengendalikan bercak daun, patek (antraknosa), dan busuk buah.', 1, 1, 142),
-(3, 1, 1, 'Pupuk NPK Mutiara 16-16-16 Original 5 Kg', 'pupuk-npk-mutiara-16-16-16-5kg', 'PPK-NPK-5K', 98000, NULL, 120, '5 Kg', 5000, 'Pupuk majemuk seimbang dengan kandungan Nitrogen 16%, Fosfat 16%, dan Kalium 16% untuk merangsang pertumbuhan akar, batang, dan buah.', 1, 1, 210),
-(4, 2, 4, 'Insektisida Prevathon 50 SC 250 ml', 'insektisida-prevathon-50-sc-250ml', 'OBT-PRV-250', 135000, 124000, 38, '250 ml', 350, 'Insektisida sistemik berbahan aktif klorantraniliprol efektif membasmi ulat grayak, penggerek batang padi, dan ulat buah tanpa merusak musuh alami.', 1, 1, 95),
-(5, 1, 2, 'Pupuk Cair Gandasil B & D Paket Hemat', 'pupuk-cair-gandasil-paket-hemat', 'PPK-GND-PKT', 45000, 39000, 80, 'Paket 2x100g', 250, 'Paket pupuk daun lengkap Gandasil D (vegetatif) dan Gandasil B (pembungaan & pembuahan) dilengkapi unsur mikro.', 1, 1, 118),
-(6, 4, 8, 'Tangki Sprayer Elektrik 16 Liter CBA Tipe 4', 'tangki-sprayer-elektrik-16l-cba', 'ALT-SPR-16L', 585000, 545000, 14, '1 Unit', 6500, 'Sprayer elektrik kapasitas 16 liter dengan baterai 12V 8Ah tahan lama, tekanan semprot stabil, dilengkapi 4 jenis nozzle.', 1, 1, 31),
-(7, 2, 5, 'Herbisida Roundup 486 SL 1 Liter', 'herbisida-roundup-486-sl-1l', 'OBT-RND-1L', 115000, NULL, 54, '1 Liter', 1200, 'Herbisida purna tumbuh sistemik berbahan aktif glifosat untuk mengendalikan gulma berdaun lebar dan sempit sampai ke akar.', 0, 1, 77),
-(8, 5, 10, 'Nutrisi Hidroponik AB Mix Sayuran Daun 5 Liter', 'nutrisi-hidroponik-ab-mix-5l', 'HDR-ABM-5L', 35000, 30000, 90, 'Pekat 5L', 600, 'Nutrisi hidroponik formulasi seimbang untuk selada, pakcoy, kangkung, dan bayam. Larut sempurna tanpa endapan.', 0, 1, 64);
-
--- Sample product_images dikosongkan agar card produk menampilkan placeholder soft-gray yang rapi
--- hingga admin mengunggah foto produk asli melalui panel admin.
+(1, 1, 1, 'Mangga Gedong Gincu Indramayu Segar 1 Kg', 'mangga-gedong-gincu-indramayu-1kg', 'BS-MGG-1K', 38000, 32000, 50, '1 Kg', 1000, 'Mangga Gedong Gincu asli Indramayu pilihan matang pohon, manis harum dan segar setiap hari.', 1, 1, 128),
+(2, 1, 2, 'Paket Sayur Segar Harian + Tomat & Cabai', 'paket-sayur-segar-harian', 'BS-SYR-PKT', 28000, 24000, 65, '1 Paket', 800, 'Paket sayur segar petik harian berisi bayam, wortel, tomat, bawang merah, dan cabai merah.', 1, 1, 142),
+(3, 2, 3, 'Beras Premium Pandan Wangi Pulen 5 Kg', 'beras-premium-pandan-wangi-5kg', 'SMB-BRS-5K', 78000, NULL, 120, '5 Kg', 5000, 'Beras pilihan berkualitas tinggi, pulen, putih bersih alami tanpa pemutih dan pewangi buatan.', 1, 1, 210),
+(4, 2, 3, 'Minyak Goreng Kemasan Pouch 2 Liter', 'minyak-goreng-pouch-2l', 'SMB-MYK-2L', 38000, 35500, 85, '2 Liter', 2000, 'Minyak goreng kelapa sawit jernih 2 kali penyaringan, cocok untuk gorengan renyah.', 1, 1, 165),
+(5, 3, 5, 'Keripik Mangga Renyah Khas Indramayu 200g', 'keripik-mangga-renyah-indramayu-200g', 'KUL-KRP-200', 25000, 21500, 80, '200 Gram', 250, 'Keripik buah mangga asli produksi UMKM Indramayu, diolah dengan vacuum frying tanpa pengawet.', 1, 1, 118),
+(6, 4, 7, 'Kaos Katun Combed 30s Unisex Premium', 'kaos-katun-combed-30s-unisex', 'FSH-KOS-30S', 69000, 59000, 45, '1 Pcs', 250, 'Kaos harian bahan katun combed 30s adem, menyerap keringat, jahitan rapi cocok untuk santai.', 1, 1, 74),
+(7, 5, 9, 'Set Wadah Penyimpanan Makanan Kedap Udara 5 Pcs', 'set-wadah-makanan-5pcs', 'RTG-WDH-5P', 65000, 54000, 40, '1 Set', 650, 'Set kotak makan food grade BPA Free isi 5 ukuran, rapat anti tumpah dan aman untuk kulkas.', 0, 1, 52),
+(8, 6, 11, 'Kabel Data Fast Charging Type-C 1 Meter', 'kabel-data-fast-charging-type-c', 'ELK-KBL-TC', 29000, 24000, 90, '1 Pcs', 100, 'Kabel charger dan transfer data Type-C support fast charging hingga 3A dengan bahan braided kuat.', 0, 1, 91);
 
 INSERT INTO `payment_accounts` (`id`, `type`, `bank_name`, `account_number`, `account_holder`, `qris_image_url`, `notes`, `is_active`) VALUES
-(1, 'bank_transfer', 'Bank BRI', '5890-01-012345-53-1', 'UD. MAHA TANI', NULL, 'Transfer sesuai nominal hingga 3 digit terakhir dan unggah bukti transfer.', 1),
-(2, 'bank_transfer', 'Bank BCA', '3620-8812-90', 'UD. MAHA TANI', NULL, 'Bebas biaya admin antar sesama BCA.', 1),
-(3, 'qris', 'QRIS UD. Maha Tani', NULL, 'UD. MAHA TANI BATANG', '/uploads/samples/qris-mahatani.png', 'Scan QRIS melalui aplikasi e-wallet atau mobile banking apa saja.', 1);
+(1, 'bank_transfer', 'Bank BRI', '5890-0101-2345-531', 'TOKO UMKM', NULL, 'Transfer sesuai nominal dan unggah bukti transfer.', 1),
+(2, 'bank_transfer', 'Bank BCA', '3620-8812-90', 'TOKO UMKM', NULL, 'Bebas biaya admin antar sesama BCA.', 1),
+(3, 'qris', 'QRIS TOKO UMKM', NULL, 'TOKO UMKM INDRAMAYU', '/uploads/samples/qris-mahatani.png', 'Scan QRIS melalui aplikasi e-wallet atau mobile banking apa saja.', 1);
 
 INSERT INTO `orders` (`id`, `order_code`, `user_id`, `payment_account_id`, `payment_type`, `payment_bank_name`, `payment_account_number`, `payment_account_holder`, `recipient_name`, `recipient_phone`, `shipping_address`, `notes`, `subtotal`, `shipping_cost`, `total_amount`, `status`) VALUES
-(1, 'MT-20261130-001', 2, 1, 'bank_transfer', 'Bank BRI', '5890-01-012345-53-1', 'UD. MAHA TANI', 'Budi Santoso', '085641234567', 'Desa Brokoh RT 02 RW 01, Kec. Wonotunggal, Kab. Batang', 'Kirim sore hari', 294000, 15000, 309000, 'processing');
+(1, 'UMKM-20261201-001', 2, 1, 'bank_transfer', 'Bank BRI', '5890-0101-2345-531', 'TOKO UMKM', 'Siti Aminah', '085641234567', 'Desa Tugu Lor RT 02 RW 01, Kec. Sliyeg, Kab. Indramayu', 'Kirim sore hari', 80000, 15000, 95000, 'processing');
 
 INSERT INTO `order_items` (`order_id`, `product_id`, `product_name`, `product_image`, `unit`, `price`, `quantity`, `subtotal`) VALUES
-(1, 1, 'Benih Bawang Merah Merdeka F1 50 Gram', '/uploads/samples/benih-bawang-1.png', '50 Gram', 210000, 1, 210000),
-(1, 2, 'Abado 80 WP Fungisida Sistemik 100 Gram', '/uploads/samples/fungisida-1.png', '100 Gram', 42000, 2, 84000);
+(1, 1, 'Mangga Gedong Gincu Indramayu Segar 1 Kg', NULL, '1 Kg', 32000, 1, 32000),
+(1, 2, 'Paket Sayur Segar Harian + Tomat & Cabai', NULL, '1 Paket', 24000, 2, 48000);
+
+INSERT INTO `banners` (`id`, `title`, `subtitle`, `image_url`, `link_url`, `sort_order`, `is_active`) VALUES
+(1, NULL, NULL, '/uploads/samples/banner-buah-sayur.jpeg', '/katalog?category_id=1', 1, 1),
+(2, NULL, NULL, '/uploads/samples/banner-produk-umkm.jpeg', '/katalog?category_id=3', 2, 1),
+(3, NULL, NULL, '/uploads/samples/banner-sembako.jpeg', '/katalog?category_id=2', 3, 1);

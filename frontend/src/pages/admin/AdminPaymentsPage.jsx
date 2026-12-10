@@ -343,7 +343,7 @@ export default function AdminPaymentsPage() {
               required
               value={bankName}
               onChange={(e) => setBankName(e.target.value)}
-              placeholder={type === 'qris' ? 'QRIS UD. Maha Tani' : 'Contoh: Bank BRI'}
+              placeholder={type === 'qris' ? 'QRIS TOKO UMKM' : 'Contoh: Bank BRI'}
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
             />
           </div>
@@ -373,7 +373,7 @@ export default function AdminPaymentsPage() {
               required={type === 'bank_transfer'}
               value={accountHolder}
               onChange={(e) => setAccountHolder(e.target.value)}
-              placeholder="UD. MAHA TANI"
+              placeholder="TOKO UMKM"
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
             />
           </div>
