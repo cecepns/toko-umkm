@@ -89,7 +89,7 @@ export default function AdminLayout({ title = 'Dashboard', children }) {
         />
       )}
 
-      {/* Dark Navy Admin Sidebar */}
+      {/* Dark Green Admin Sidebar */}
       <aside
         className={`fixed lg:sticky top-0 left-0 z-50 h-screen bg-brand-950 text-white flex flex-col transition-all duration-300 ease-in-out shrink-0 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'

@@ -46,7 +46,7 @@ export default function AdminDashboardPage() {
           label: 'Total Pesanan',
           value: stats.total_orders,
           icon: ShoppingBag,
-          color: 'bg-blue-50 text-blue-700',
+          color: 'bg-emerald-50 text-emerald-700',
         },
         {
           label: 'Perlu Verifikasi',
@@ -58,7 +58,7 @@ export default function AdminDashboardPage() {
           label: 'Total Produk',
           value: stats.total_products,
           icon: Package,
-          color: 'bg-sky-50 text-sky-700',
+          color: 'bg-teal-50 text-teal-700',
         },
         {
           label: 'Member Buah & Sayur',

@@ -69,7 +69,7 @@ export default function OrderTrackingStepper({ status, trackingLogs = [], showLo
   return (
     <div className="space-y-4">
       {/* Visual 5-Step Progress Bar (Coupang-style Track Delivery) */}
-      <div className="p-4 rounded-2xl bg-slate-900 text-white">
+      <div className="p-4 rounded-2xl bg-brand-950 text-white">
         <div className="flex items-start justify-between gap-1">
           {STEPS.map((step, idx) => {
             const Icon = step.icon;

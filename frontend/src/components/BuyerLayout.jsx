@@ -211,12 +211,14 @@ export default function BuyerLayout({ children }) {
       <header className="md:hidden sticky top-0 z-40 bg-brand-900 text-white shadow-sm">
         <div className="px-4 py-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <Link to="/" className="flex items-center gap-3 min-w-0">
-              <img
-                src="/logo.png"
-                alt={settings.store_name}
-                className="w-11 h-11 object-contain shrink-0"
-              />
+            <Link to="/" className="flex items-center gap-2.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-white p-1 shadow-xs shrink-0 flex items-center justify-center">
+                <img
+                  src="/logo.png"
+                  alt={settings.store_name}
+                  className="w-full h-full object-contain"
+                />
+              </div>
               <h1 className="text-base font-extrabold tracking-tight truncate leading-tight">
                 {settings.store_name}
               </h1>
