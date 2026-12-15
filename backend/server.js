@@ -61,19 +61,36 @@ const storage = multer.diskStorage({
 });
 
 const fileFilter = (_req, file, cb) => {
-  const allowedMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-  if (allowedMimes.includes(file.mimetype)) {
-    cb(null, true);
-  } else {
-    cb(new Error('Format file harus berupa JPG, PNG, atau WEBP'), false);
+  const imageMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+  const videoMimes = ['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg'];
+  if (file.fieldname === 'video') {
+    if (videoMimes.includes(file.mimetype)) {
+      return cb(null, true);
+    }
+    return cb(new Error('Format video harus berupa MP4, WEBM, MOV, atau OGG'), false);
   }
+  if (file.fieldname === 'evidence') {
+    if ([...imageMimes, ...videoMimes].includes(file.mimetype)) {
+      return cb(null, true);
+    }
+    return cb(new Error('Bukti harus berupa gambar (JPG/PNG/WEBP) atau video (MP4/WEBM)'), false);
+  }
+  if (imageMimes.includes(file.mimetype)) {
+    return cb(null, true);
+  }
+  return cb(new Error('Format file harus berupa JPG, PNG, atau WEBP'), false);
 };
 
 const upload = multer({
   storage,
   fileFilter,
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: 50 * 1024 * 1024 },
 });
+
+const uploadProductMedia = upload.fields([
+  { name: 'images', maxCount: 10 },
+  { name: 'video', maxCount: 1 },
+]);
 
 // Helpers
 const slugify = (text) =>
@@ -666,7 +683,9 @@ app.get('/api/products', async (req, res) => {
     const [rows] = await pool.query(
       `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
               c.has_membership AS category_has_membership, c.membership_fee AS category_membership_fee,
-              sc.name AS sub_category_name
+              sc.name AS sub_category_name,
+              COALESCE((SELECT ROUND(AVG(pr.rating), 1) FROM product_reviews pr WHERE pr.product_id = p.id), 0) AS avg_rating,
+              (SELECT COUNT(*) FROM product_reviews pr WHERE pr.product_id = p.id) AS review_count
        FROM products p
        LEFT JOIN categories c ON p.category_id = c.id
        LEFT JOIN sub_categories sc ON p.sub_category_id = sc.id
@@ -676,7 +695,11 @@ app.get('/api/products', async (req, res) => {
       [...params, limit, offset]
     );
 
-    const enriched = await attachProductImages(rows);
+    const enriched = (await attachProductImages(rows)).map((p) => ({
+      ...p,
+      avg_rating: Number(p.avg_rating || 0),
+      review_count: Number(p.review_count || 0),
+    }));
 
     res.json({
       success: true,
@@ -695,7 +718,9 @@ app.get('/api/products/:id', async (req, res) => {
     const [rows] = await pool.query(
       `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
               c.has_membership AS category_has_membership, c.membership_fee AS category_membership_fee,
-              sc.name AS sub_category_name
+              sc.name AS sub_category_name,
+              COALESCE((SELECT ROUND(AVG(pr.rating), 1) FROM product_reviews pr WHERE pr.product_id = p.id), 0) AS avg_rating,
+              (SELECT COUNT(*) FROM product_reviews pr WHERE pr.product_id = p.id) AS review_count
        FROM products p
        LEFT JOIN categories c ON p.category_id = c.id
        LEFT JOIN sub_categories sc ON p.sub_category_id = sc.id
@@ -708,13 +733,46 @@ app.get('/api/products/:id', async (req, res) => {
     }
 
     const [enriched] = await attachProductImages(rows);
+    enriched.avg_rating = Number(enriched.avg_rating || 0);
+    enriched.review_count = Number(enriched.review_count || 0);
     res.json({ success: true, data: enriched });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Gagal memuat detail produk', error: err.message });
   }
 });
 
-app.post('/api/products', authenticateToken, requireAdmin, upload.array('images', 10), async (req, res) => {
+app.get('/api/products/:id/reviews', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { page, limit, offset } = parsePagination(req.query);
+    const [[summary]] = await pool.query(
+      'SELECT COALESCE(ROUND(AVG(rating), 1), 0) AS average_rating, COUNT(*) AS total FROM product_reviews WHERE product_id = ?',
+      [Number(id)]
+    );
+    const [rows] = await pool.query(
+      `SELECT pr.*, u.name AS user_name
+       FROM product_reviews pr
+       LEFT JOIN users u ON pr.user_id = u.id
+       WHERE pr.product_id = ?
+       ORDER BY pr.created_at DESC
+       LIMIT ? OFFSET ?`,
+      [Number(id), limit, offset]
+    );
+    res.json({
+      success: true,
+      data: rows,
+      summary: {
+        average_rating: Number(summary.average_rating || 0),
+        total: Number(summary.total || 0),
+      },
+      pagination: buildPaginationResponse(page, limit, summary.total),
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat ulasan produk', error: err.message });
+  }
+});
+
+app.post('/api/products', authenticateToken, requireAdmin, uploadProductMedia, async (req, res) => {
   const conn = await pool.getConnection();
   try {
     const {
@@ -742,12 +800,15 @@ app.post('/api/products', authenticateToken, requireAdmin, upload.array('images'
     const [dup] = await conn.query('SELECT id FROM products WHERE slug = ?', [slug]);
     if (dup.length > 0) slug = `${slug}-${Date.now().toString().slice(-4)}`;
 
+    const videoFile = req.files?.video?.[0];
+    const videoUrl = videoFile ? `/uploads/${videoFile.filename}` : null;
+
     await conn.beginTransaction();
 
     const [result] = await conn.query(
       `INSERT INTO products
-       (category_id, sub_category_id, name, slug, sku, price, discount_price, stock, unit, weight_gram, description, is_featured, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (category_id, sub_category_id, name, slug, sku, price, discount_price, stock, unit, weight_gram, video_url, description, is_featured, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         Number(category_id),
         sub_category_id ? Number(sub_category_id) : null,
@@ -759,6 +820,7 @@ app.post('/api/products', authenticateToken, requireAdmin, upload.array('images'
         Number(stock || 0),
         unit ? String(unit).trim() : 'Pcs',
         Number(weight_gram || 500),
+        videoUrl,
         description || null,
         Number(is_featured) ? 1 : 0,
         is_active === undefined ? 1 : Number(is_active) ? 1 : 0,
@@ -766,7 +828,7 @@ app.post('/api/products', authenticateToken, requireAdmin, upload.array('images'
     );
 
     const productId = result.insertId;
-    const files = req.files || [];
+    const files = req.files?.images || [];
     const primaryIdx = Math.max(0, parseInt(primary_index, 10) || 0);
 
     for (let i = 0; i < files.length; i += 1) {
@@ -799,7 +861,7 @@ app.post('/api/products', authenticateToken, requireAdmin, upload.array('images'
   }
 });
 
-app.put('/api/products/:id', authenticateToken, requireAdmin, upload.array('images', 10), async (req, res) => {
+app.put('/api/products/:id', authenticateToken, requireAdmin, uploadProductMedia, async (req, res) => {
   const conn = await pool.getConnection();
   try {
     const { id } = req.params;
@@ -824,6 +886,7 @@ app.put('/api/products/:id', authenticateToken, requireAdmin, upload.array('imag
       is_active,
       deleted_image_ids,
       primary_image_id,
+      remove_video,
     } = req.body;
 
     if (!category_id || !name || !price) {
@@ -835,12 +898,22 @@ app.put('/api/products/:id', authenticateToken, requireAdmin, upload.array('imag
     const [dup] = await conn.query('SELECT id FROM products WHERE slug = ? AND id != ?', [slug, id]);
     if (dup.length > 0) slug = `${slug}-${id}`;
 
+    const videoFile = req.files?.video?.[0];
+    let videoUrl = existing.video_url;
+    if (videoFile) {
+      removeUploadedFile(existing.video_url);
+      videoUrl = `/uploads/${videoFile.filename}`;
+    } else if (remove_video === '1' || remove_video === 'true') {
+      removeUploadedFile(existing.video_url);
+      videoUrl = null;
+    }
+
     await conn.beginTransaction();
 
     await conn.query(
       `UPDATE products SET
        category_id = ?, sub_category_id = ?, name = ?, slug = ?, sku = ?,
-       price = ?, discount_price = ?, stock = ?, unit = ?, weight_gram = ?,
+       price = ?, discount_price = ?, stock = ?, unit = ?, weight_gram = ?, video_url = ?,
        description = ?, is_featured = ?, is_active = ?
        WHERE id = ?`,
       [
@@ -854,6 +927,7 @@ app.put('/api/products/:id', authenticateToken, requireAdmin, upload.array('imag
         Number(stock ?? existing.stock),
         unit ? String(unit).trim() : existing.unit,
         Number(weight_gram ?? existing.weight_gram),
+        videoUrl,
         description !== undefined ? description : existing.description,
         is_featured !== undefined ? (Number(is_featured) ? 1 : 0) : existing.is_featured,
         is_active !== undefined ? (Number(is_active) ? 1 : 0) : existing.is_active,
@@ -886,7 +960,7 @@ app.put('/api/products/:id', authenticateToken, requireAdmin, upload.array('imag
     }
 
     // Add newly uploaded images
-    const files = req.files || [];
+    const files = req.files?.images || [];
     const [[maxSort]] = await conn.query(
       'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM product_images WHERE product_id = ?',
       [id]
@@ -945,7 +1019,7 @@ app.put('/api/products/:id', authenticateToken, requireAdmin, upload.array('imag
 app.delete('/api/products/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const [rows] = await pool.query('SELECT id FROM products WHERE id = ?', [id]);
+    const [rows] = await pool.query('SELECT id, video_url FROM products WHERE id = ?', [id]);
     if (rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Produk tidak ditemukan' });
     }
@@ -953,6 +1027,7 @@ app.delete('/api/products/:id', authenticateToken, requireAdmin, async (req, res
     for (const img of imgs) {
       removeUploadedFile(img.image_url);
     }
+    removeUploadedFile(rows[0].video_url);
     await pool.query('DELETE FROM products WHERE id = ?', [id]);
     res.json({ success: true, message: 'Produk berhasil dihapus' });
   } catch (err) {
@@ -1115,8 +1190,124 @@ app.delete('/api/payment-accounts/:id', authenticateToken, requireAdmin, async (
 });
 
 // ==========================================================
-// Orders Routes
+// Orders Helpers & Routes
 // ==========================================================
+const ORDER_TRACKING_DEFAULTS = {
+  pending: { title: 'Pesanan Dibuat', description: 'Menunggu pembayaran dari pembeli.' },
+  waiting_verification: { title: 'Menunggu Verifikasi', description: 'Bukti pembayaran telah diunggah dan menunggu konfirmasi admin.' },
+  paid: { title: 'Pembayaran Dikonfirmasi', description: 'Pembayaran telah diterima oleh toko.' },
+  processing: { title: 'Sedang Diproses', description: 'Pesanan sedang disiapkan dan dikemas oleh tim toko.' },
+  ready_to_ship: { title: 'Siap Dikirim (Scan Muat)', description: 'Paket sudah discan dan siap dibawa kurir / armada pengiriman.' },
+  shipped: { title: 'Sedang Diperjalanan', description: 'Paket sedang dalam perjalanan menuju alamat tujuan.' },
+  delivered: { title: 'Sampai di Tujuan', description: 'Paket sudah discan tiba dan diterima di lokasi tujuan.' },
+  completed: { title: 'Pesanan Selesai', description: 'Transaksi selesai. Terima kasih telah berbelanja di TOKO UMKM.' },
+  cancelled: { title: 'Pesanan Dibatalkan', description: 'Pesanan dibatalkan.' },
+};
+
+const attachOrdersDetails = async (orders) => {
+  if (!orders.length) return [];
+  const orderIds = orders.map((o) => o.id);
+  const placeholders = orderIds.map(() => '?').join(',');
+
+  const [items] = await pool.query(
+    `SELECT oi.*, pr.id AS review_id, pr.rating AS review_rating, pr.comment AS review_comment, pr.photo_url AS review_photo_url
+     FROM order_items oi
+     LEFT JOIN product_reviews pr ON pr.order_id = oi.order_id AND pr.product_id = oi.product_id
+     WHERE oi.order_id IN (${placeholders})`,
+    orderIds
+  );
+
+  const [logs] = await pool.query(
+    `SELECT * FROM order_tracking_logs
+     WHERE order_id IN (${placeholders})
+     ORDER BY created_at ASC, id ASC`,
+    orderIds
+  );
+
+  const itemMap = {};
+  for (const item of items) {
+    if (!itemMap[item.order_id]) itemMap[item.order_id] = [];
+    itemMap[item.order_id].push({
+      ...item,
+      price: Number(item.price),
+      subtotal: Number(item.subtotal),
+      review_rating: item.review_rating ? Number(item.review_rating) : null,
+    });
+  }
+
+  const logMap = {};
+  for (const log of logs) {
+    if (!logMap[log.order_id]) logMap[log.order_id] = [];
+    logMap[log.order_id].push(log);
+  }
+
+  return orders.map((o) => ({
+    ...o,
+    subtotal: Number(o.subtotal),
+    shipping_cost: Number(o.shipping_cost),
+    cod_fee: Number(o.cod_fee || 0),
+    total_amount: Number(o.total_amount),
+    items: itemMap[o.id] || [],
+    tracking_logs: logMap[o.id] || [],
+  }));
+};
+
+app.get('/api/orders/checkout-meta', authenticateToken, async (req, res) => {
+  try {
+    const [[orderCountRow]] = await pool.query(
+      "SELECT COUNT(*) AS total FROM orders WHERE user_id = ? AND status != 'cancelled'",
+      [req.user.id]
+    );
+    const [activeMemberships] = await pool.query(
+      "SELECT id, member_code, expires_at FROM memberships WHERE user_id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at > NOW()) LIMIT 1",
+      [req.user.id]
+    );
+    const [settingsRows] = await pool.query(
+      'SELECT default_shipping_cost, free_shipping_min, gercep_fresh_min, cod_admin_fee FROM store_settings WHERE id = 1'
+    );
+    const s = settingsRows[0] || {};
+    res.json({
+      success: true,
+      data: {
+        is_first_order: Number(orderCountRow.total || 0) === 0,
+        has_active_membership: activeMemberships.length > 0,
+        active_membership: activeMemberships[0] || null,
+        default_shipping_cost: Number(s.default_shipping_cost ?? 15000),
+        free_shipping_min: Number(s.free_shipping_min ?? 100000),
+        gercep_fresh_min: Number(s.gercep_fresh_min ?? 30000),
+        cod_admin_fee: Number(s.cod_admin_fee ?? 5000),
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat info pengiriman', error: err.message });
+  }
+});
+
+app.get('/api/orders/by-code/:code', authenticateToken, async (req, res) => {
+  try {
+    const code = String(req.params.code || '').trim();
+    const [rows] = await pool.query(
+      `SELECT o.*, u.name AS buyer_name, u.email AS buyer_email
+       FROM orders o
+       LEFT JOIN users u ON o.user_id = u.id
+       WHERE o.order_code = ? OR o.tracking_number = ?
+       LIMIT 1`,
+      [code, code]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Pesanan / Resi tidak ditemukan' });
+    }
+    const order = rows[0];
+    if (req.user.role !== 'admin' && order.user_id !== req.user.id) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak' });
+    }
+    const [enriched] = await attachOrdersDetails([order]);
+    res.json({ success: true, data: enriched });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal melacak resi', error: err.message });
+  }
+});
+
 app.get('/api/orders', authenticateToken, async (req, res) => {
   try {
     const { page, limit, offset } = parsePagination(req.query);
@@ -1138,8 +1329,8 @@ app.get('/api/orders', authenticateToken, async (req, res) => {
       params.push(req.user.id);
     }
     if (search) {
-      where.push('(o.order_code LIKE ? OR o.recipient_name LIKE ? OR o.recipient_phone LIKE ?)');
-      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+      where.push('(o.order_code LIKE ? OR o.tracking_number LIKE ? OR o.recipient_name LIKE ? OR o.recipient_phone LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
     }
     if (status) {
       where.push('o.status = ?');
@@ -1159,33 +1350,11 @@ app.get('/api/orders', authenticateToken, async (req, res) => {
       [...params, limit, offset]
     );
 
-    if (orders.length > 0) {
-      const orderIds = orders.map((o) => o.id);
-      const placeholders = orderIds.map(() => '?').join(',');
-      const [items] = await pool.query(
-        `SELECT * FROM order_items WHERE order_id IN (${placeholders})`,
-        orderIds
-      );
-      const itemMap = {};
-      for (const item of items) {
-        if (!itemMap[item.order_id]) itemMap[item.order_id] = [];
-        itemMap[item.order_id].push({
-          ...item,
-          price: Number(item.price),
-          subtotal: Number(item.subtotal),
-        });
-      }
-      for (const o of orders) {
-        o.subtotal = Number(o.subtotal);
-        o.shipping_cost = Number(o.shipping_cost);
-        o.total_amount = Number(o.total_amount);
-        o.items = itemMap[o.id] || [];
-      }
-    }
+    const enriched = await attachOrdersDetails(orders);
 
     res.json({
       success: true,
-      data: orders,
+      data: enriched,
       pagination: buildPaginationResponse(page, limit, countRow.total),
     });
   } catch (err) {
@@ -1211,17 +1380,8 @@ app.get('/api/orders/:id', authenticateToken, async (req, res) => {
       return res.status(403).json({ success: false, message: 'Akses ditolak' });
     }
 
-    const [items] = await pool.query('SELECT * FROM order_items WHERE order_id = ?', [id]);
-    order.subtotal = Number(order.subtotal);
-    order.shipping_cost = Number(order.shipping_cost);
-    order.total_amount = Number(order.total_amount);
-    order.items = items.map((it) => ({
-      ...it,
-      price: Number(it.price),
-      subtotal: Number(it.subtotal),
-    }));
-
-    res.json({ success: true, data: order });
+    const [enriched] = await attachOrdersDetails([order]);
+    res.json({ success: true, data: enriched });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Gagal memuat detail pesanan', error: err.message });
   }
@@ -1230,31 +1390,86 @@ app.get('/api/orders/:id', authenticateToken, async (req, res) => {
 app.post('/api/orders', authenticateToken, async (req, res) => {
   const conn = await pool.getConnection();
   try {
-    const { payment_account_id, recipient_name, recipient_phone, shipping_address, notes, items } = req.body;
+    const {
+      payment_account_id,
+      shipping_method = 'custom_shipping',
+      recipient_name,
+      recipient_phone,
+      shipping_address,
+      notes,
+      items,
+    } = req.body;
 
-    if (!payment_account_id || !recipient_name || !recipient_phone || !shipping_address) {
-      return res.status(400).json({ success: false, message: 'Data penerima, alamat, dan metode pembayaran wajib diisi' });
+    const allowedShippingMethods = ['cod', 'custom_shipping', 'member_free'];
+    const shipMethod = allowedShippingMethods.includes(shipping_method)
+      ? shipping_method
+      : 'custom_shipping';
+
+    if (!recipient_name || !recipient_phone || !shipping_address) {
+      return res.status(400).json({ success: false, message: 'Data penerima dan alamat pengiriman wajib diisi' });
+    }
+    if (shipMethod !== 'cod' && !payment_account_id) {
+      return res.status(400).json({ success: false, message: 'Metode pembayaran wajib dipilih' });
     }
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ success: false, message: 'Keranjang belanja kosong' });
     }
 
-    const [payRows] = await conn.query('SELECT * FROM payment_accounts WHERE id = ? AND is_active = 1', [
-      Number(payment_account_id),
-    ]);
-    if (payRows.length === 0) {
-      return res.status(400).json({ success: false, message: 'Metode pembayaran tidak valid atau nonaktif' });
+    let payAccount = null;
+    if (shipMethod !== 'cod') {
+      const [payRows] = await conn.query('SELECT * FROM payment_accounts WHERE id = ? AND is_active = 1', [
+        Number(payment_account_id),
+      ]);
+      if (payRows.length === 0) {
+        return res.status(400).json({ success: false, message: 'Metode pembayaran tidak valid atau nonaktif' });
+      }
+      payAccount = payRows[0];
     }
-    const payAccount = payRows[0];
+
+    const [[orderCountRow]] = await conn.query(
+      "SELECT COUNT(*) AS total FROM orders WHERE user_id = ? AND status != 'cancelled'",
+      [req.user.id]
+    );
+    const isFirstOrder = Number(orderCountRow.total || 0) === 0;
+
+    const [activeMemberships] = await conn.query(
+      "SELECT id FROM memberships WHERE user_id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at > NOW()) LIMIT 1",
+      [req.user.id]
+    );
+    const hasActiveMembership = activeMemberships.length > 0;
+
+    if (shipMethod === 'member_free' && !hasActiveMembership) {
+      return res.status(400).json({
+        success: false,
+        message: 'Gratis ongkir khusus untuk member Buah & Sayur aktif. Silakan gabung member terlebih dahulu.',
+      });
+    }
+
+    const [settingsRows] = await conn.query(
+      'SELECT default_shipping_cost, free_shipping_min, gercep_fresh_min, cod_admin_fee FROM store_settings WHERE id = 1'
+    );
+    const s = settingsRows[0] || {};
+    const defaultShippingCost = Number(s.default_shipping_cost ?? 15000);
+    const freeShippingMin = Number(s.free_shipping_min ?? 100000);
+    const gercepFreshMin = Number(s.gercep_fresh_min ?? 30000);
+    const codAdminFee = Number(s.cod_admin_fee ?? 5000);
 
     await conn.beginTransaction();
 
     let subtotal = 0;
+    let gercepFreshSubtotal = 0;
+    let otherSubtotal = 0;
     const preparedItems = [];
 
     for (const item of items) {
       const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
-      const [prodRows] = await conn.query('SELECT * FROM products WHERE id = ? FOR UPDATE', [Number(item.product_id)]);
+      const [prodRows] = await conn.query(
+        `SELECT p.*, c.slug AS category_slug, c.name AS category_name, c.has_membership AS category_has_membership
+         FROM products p
+         LEFT JOIN categories c ON p.category_id = c.id
+         WHERE p.id = ? FOR UPDATE`,
+        [Number(item.product_id)]
+      );
       if (prodRows.length === 0) {
         await conn.rollback();
         return res.status(404).json({ success: false, message: `Produk ID ${item.product_id} tidak ditemukan` });
@@ -1278,6 +1493,17 @@ app.post('/api/orders', authenticateToken, async (req, res) => {
       const lineSubtotal = unitPrice * qty;
       subtotal += lineSubtotal;
 
+      const isGercepFresh =
+        Boolean(prod.category_has_membership) ||
+        prod.category_slug === 'buah-sayur' ||
+        /buah.*sayur/i.test(prod.category_name || '');
+
+      if (isGercepFresh) {
+        gercepFreshSubtotal += lineSubtotal;
+      } else {
+        otherSubtotal += lineSubtotal;
+      }
+
       preparedItems.push({
         product_id: prod.id,
         product_name: prod.name,
@@ -1295,33 +1521,67 @@ app.post('/api/orders', authenticateToken, async (req, res) => {
       ]);
     }
 
-    const shippingCost = subtotal >= 300000 ? 0 : 15000;
-    const totalAmount = subtotal + shippingCost;
+    if (gercepFreshSubtotal > 0 && gercepFreshSubtotal < gercepFreshMin) {
+      await conn.rollback();
+      return res.status(400).json({
+        success: false,
+        message: `Minimal belanja produk Gercep Fresh (Buah & Sayur) adalah Rp ${gercepFreshMin.toLocaleString('id-ID')}`,
+      });
+    }
+
+    const codFee = shipMethod === 'cod' ? codAdminFee : 0;
+    let shippingCost = defaultShippingCost;
+
+    if (shipMethod === 'member_free') {
+      shippingCost = 0;
+    } else if (hasActiveMembership && gercepFreshSubtotal > 0 && otherSubtotal === 0) {
+      shippingCost = 0;
+    } else if (otherSubtotal >= freeShippingMin && (gercepFreshSubtotal === 0 || hasActiveMembership)) {
+      shippingCost = 0;
+    } else if (isFirstOrder && gercepFreshSubtotal === 0) {
+      shippingCost = 0;
+    }
+
+    const totalAmount = subtotal + shippingCost + codFee;
     const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const orderCode = `UMKM-${datePart}-${Math.floor(100 + Math.random() * 900)}`;
+    const rand3 = Math.floor(100 + Math.random() * 900);
+    const orderCode = `UMKM-${datePart}-${rand3}`;
+    const trackingNumber = `RESI-${datePart}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const courierNameMap = {
+      cod: 'COD Tim Toko Sendiri',
+      custom_shipping: 'Kurir Toko / Ekspedisi',
+      member_free: 'Gratis Ongkir Member',
+    };
+    const initialStatus = shipMethod === 'cod' ? 'processing' : 'pending';
 
     const [orderResult] = await conn.query(
       `INSERT INTO orders
-       (order_code, user_id, payment_account_id, payment_type, payment_bank_name, payment_account_number,
-        payment_account_holder, payment_qris_image_url, recipient_name, recipient_phone, shipping_address,
-        notes, subtotal, shipping_cost, total_amount, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+       (order_code, tracking_number, user_id, payment_account_id, payment_type, payment_bank_name, payment_account_number,
+        payment_account_holder, payment_qris_image_url, shipping_method, courier_name, recipient_name, recipient_phone,
+        shipping_address, notes, subtotal, shipping_cost, cod_fee, total_amount, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         orderCode,
+        trackingNumber,
         req.user.id,
-        payAccount.id,
-        payAccount.type,
-        payAccount.bank_name,
-        payAccount.account_number,
-        payAccount.account_holder,
-        payAccount.qris_image_url,
+        payAccount ? payAccount.id : null,
+        payAccount ? payAccount.type : 'cod',
+        payAccount ? payAccount.bank_name : 'COD (Bayar di Tempat)',
+        payAccount ? payAccount.account_number : null,
+        payAccount ? payAccount.account_holder : null,
+        payAccount ? payAccount.qris_image_url : null,
+        shipMethod,
+        courierNameMap[shipMethod],
         String(recipient_name).trim(),
         String(recipient_phone).trim(),
         String(shipping_address).trim(),
         notes ? String(notes).trim() : null,
         subtotal,
         shippingCost,
+        codFee,
         totalAmount,
+        initialStatus,
       ]
     );
 
@@ -1334,13 +1594,30 @@ app.post('/api/orders', authenticateToken, async (req, res) => {
       );
     }
 
+    const logMeta = ORDER_TRACKING_DEFAULTS[initialStatus];
+    await conn.query(
+      `INSERT INTO order_tracking_logs (order_id, status, title, description, location, scanned_by)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        orderId,
+        initialStatus,
+        logMeta.title,
+        shipMethod === 'cod'
+          ? 'Pesanan COD diterima dan sedang disiapkan oleh tim toko.'
+          : logMeta.description,
+        'TOKO UMKM Sliyeg',
+        req.user.id,
+      ]
+    );
+
     await conn.commit();
 
     const [createdRows] = await pool.query('SELECT * FROM orders WHERE id = ?', [orderId]);
+    const [enriched] = await attachOrdersDetails(createdRows);
     res.status(201).json({
       success: true,
       message: 'Pesanan berhasil dibuat',
-      data: { ...createdRows[0], items: preparedItems },
+      data: enriched,
     });
   } catch (err) {
     await conn.rollback();
@@ -1379,8 +1656,17 @@ app.post(
         id,
       ]);
 
+      if (order.status === 'pending') {
+        const logMeta = ORDER_TRACKING_DEFAULTS.waiting_verification;
+        await pool.query(
+          'INSERT INTO order_tracking_logs (order_id, status, title, description, scanned_by) VALUES (?, ?, ?, ?, ?)',
+          [id, 'waiting_verification', logMeta.title, logMeta.description, req.user.id]
+        );
+      }
+
       const [updated] = await pool.query('SELECT * FROM orders WHERE id = ?', [id]);
-      res.json({ success: true, message: 'Bukti pembayaran berhasil diunggah', data: updated[0] });
+      const [enriched] = await attachOrdersDetails(updated);
+      res.json({ success: true, message: 'Bukti pembayaran berhasil diunggah', data: enriched });
     } catch (err) {
       res.status(500).json({ success: false, message: 'Gagal mengunggah bukti pembayaran', error: err.message });
     }
@@ -1390,22 +1676,299 @@ app.post(
 app.patch('/api/orders/:id/status', authenticateToken, requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const { status } = req.body;
-    const allowed = ['pending', 'waiting_verification', 'paid', 'processing', 'shipped', 'completed', 'cancelled'];
-    if (!allowed.includes(status)) {
+    const { status, tracking_number, courier_name, shipping_cost, scan_location, scan_note } = req.body;
+    const allowed = [
+      'pending',
+      'waiting_verification',
+      'paid',
+      'processing',
+      'ready_to_ship',
+      'shipped',
+      'delivered',
+      'completed',
+      'cancelled',
+    ];
+    if (status && !allowed.includes(status)) {
       return res.status(400).json({ success: false, message: 'Status pesanan tidak valid' });
     }
 
-    const [rows] = await pool.query('SELECT id FROM orders WHERE id = ?', [id]);
+    const [rows] = await pool.query('SELECT * FROM orders WHERE id = ?', [id]);
     if (rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan' });
     }
+    const existing = rows[0];
 
-    await pool.query('UPDATE orders SET status = ? WHERE id = ?', [status, id]);
+    const nextStatus = status || existing.status;
+    const nextTracking =
+      tracking_number !== undefined
+        ? tracking_number && String(tracking_number).trim()
+          ? String(tracking_number).trim()
+          : existing.tracking_number
+        : existing.tracking_number;
+    const nextCourier =
+      courier_name !== undefined
+        ? courier_name && String(courier_name).trim()
+          ? String(courier_name).trim()
+          : existing.courier_name
+        : existing.courier_name;
+    const nextShippingCost =
+      shipping_cost !== undefined && shipping_cost !== ''
+        ? Math.max(0, Number(shipping_cost))
+        : Number(existing.shipping_cost);
+    const nextTotalAmount =
+      Number(existing.subtotal) + nextShippingCost + Number(existing.cod_fee || 0);
+
+    await pool.query(
+      `UPDATE orders
+       SET status = ?, tracking_number = ?, courier_name = ?, shipping_cost = ?, total_amount = ?
+       WHERE id = ?`,
+      [nextStatus, nextTracking, nextCourier, nextShippingCost, nextTotalAmount, id]
+    );
+
+    if (nextStatus !== existing.status || scan_note || scan_location) {
+      const logMeta = ORDER_TRACKING_DEFAULTS[nextStatus] || {
+        title: `Status: ${nextStatus}`,
+        description: '',
+      };
+      await pool.query(
+        `INSERT INTO order_tracking_logs (order_id, status, title, description, location, scanned_by)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          nextStatus,
+          logMeta.title,
+          scan_note && String(scan_note).trim() ? String(scan_note).trim() : logMeta.description,
+          scan_location && String(scan_location).trim() ? String(scan_location).trim() : 'TOKO UMKM Sliyeg',
+          req.user.id,
+        ]
+      );
+    }
+
     const [updated] = await pool.query('SELECT * FROM orders WHERE id = ?', [id]);
-    res.json({ success: true, message: 'Status pesanan diperbarui', data: updated[0] });
+    const [enriched] = await attachOrdersDetails(updated);
+    res.json({ success: true, message: 'Status & pelacakan pesanan diperbarui', data: enriched });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Gagal memperbarui status pesanan', error: err.message });
+  }
+});
+
+// ==========================================================
+// Product Reviews Routes (Rating, Comment & Photo)
+// ==========================================================
+app.post('/api/reviews', authenticateToken, upload.single('photo'), async (req, res) => {
+  try {
+    const { order_id, product_id, rating, comment } = req.body;
+    const star = parseInt(rating, 10);
+    if (!order_id || !product_id || Number.isNaN(star) || star < 1 || star > 5) {
+      return res.status(400).json({ success: false, message: 'Order, produk, dan rating 1-5 bintang wajib diisi' });
+    }
+
+    const [orderRows] = await pool.query('SELECT * FROM orders WHERE id = ?', [Number(order_id)]);
+    if (orderRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan' });
+    }
+    const order = orderRows[0];
+    if (order.user_id !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ success: false, message: 'Akses ditolak' });
+    }
+    if (!['delivered', 'completed'].includes(order.status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Ulasan hanya dapat diberikan setelah pesanan sampai / selesai',
+      });
+    }
+
+    const [itemRows] = await pool.query(
+      'SELECT id FROM order_items WHERE order_id = ? AND product_id = ?',
+      [Number(order_id), Number(product_id)]
+    );
+    if (itemRows.length === 0) {
+      return res.status(400).json({ success: false, message: 'Produk tidak ada pada pesanan ini' });
+    }
+
+    const [existing] = await pool.query(
+      'SELECT id FROM product_reviews WHERE order_id = ? AND product_id = ?',
+      [Number(order_id), Number(product_id)]
+    );
+    if (existing.length > 0) {
+      if (req.file) removeUploadedFile(`/uploads/${req.file.filename}`);
+      return res.status(409).json({ success: false, message: 'Anda sudah memberikan ulasan untuk produk ini' });
+    }
+
+    const photoUrl = req.file ? `/uploads/${req.file.filename}` : null;
+    const [result] = await pool.query(
+      `INSERT INTO product_reviews (order_id, product_id, user_id, rating, comment, photo_url)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        Number(order_id),
+        Number(product_id),
+        req.user.id,
+        star,
+        comment && String(comment).trim() ? String(comment).trim() : null,
+        photoUrl,
+      ]
+    );
+
+    const [created] = await pool.query(
+      `SELECT pr.*, u.name AS user_name
+       FROM product_reviews pr
+       LEFT JOIN users u ON pr.user_id = u.id
+       WHERE pr.id = ?`,
+      [result.insertId]
+    );
+    res.status(201).json({ success: true, message: 'Terima kasih atas ulasan Anda!', data: created[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal mengirim ulasan', error: err.message });
+  }
+});
+
+// ==========================================================
+// Order Returns / Refunds Routes (Retur & Pengembalian Dana)
+// ==========================================================
+app.get('/api/returns', authenticateToken, async (req, res) => {
+  try {
+    const { page, limit, offset } = parsePagination(req.query);
+    const search = req.query.search ? String(req.query.search).trim() : '';
+    const status = req.query.status ? String(req.query.status).trim() : '';
+
+    const where = [];
+    const params = [];
+
+    if (req.user.role !== 'admin') {
+      where.push('r.user_id = ?');
+      params.push(req.user.id);
+    }
+    if (search) {
+      where.push('(r.return_code LIKE ? OR o.order_code LIKE ? OR r.reason LIKE ? OR u.name LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+    }
+    if (status) {
+      where.push('r.status = ?');
+      params.push(status);
+    }
+
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const [[countRow]] = await pool.query(
+      `SELECT COUNT(*) AS total
+       FROM order_returns r
+       LEFT JOIN orders o ON r.order_id = o.id
+       LEFT JOIN users u ON r.user_id = u.id
+       ${whereSql}`,
+      params
+    );
+
+    const [rows] = await pool.query(
+      `SELECT r.*, o.order_code, o.total_amount AS order_total, u.name AS buyer_name, u.phone AS buyer_phone
+       FROM order_returns r
+       LEFT JOIN orders o ON r.order_id = o.id
+       LEFT JOIN users u ON r.user_id = u.id
+       ${whereSql}
+       ORDER BY r.created_at DESC
+       LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+
+    res.json({
+      success: true,
+      data: rows.map((r) => ({
+        ...r,
+        refund_amount: Number(r.refund_amount),
+        order_total: Number(r.order_total || 0),
+      })),
+      pagination: buildPaginationResponse(page, limit, countRow.total),
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat data retur', error: err.message });
+  }
+});
+
+app.post('/api/returns', authenticateToken, upload.single('evidence'), async (req, res) => {
+  try {
+    const { order_id, reason, description, refund_amount, refund_method } = req.body;
+    if (!order_id || !reason || !String(reason).trim()) {
+      return res.status(400).json({ success: false, message: 'Pesanan dan alasan retur wajib diisi' });
+    }
+
+    const [orderRows] = await pool.query('SELECT * FROM orders WHERE id = ?', [Number(order_id)]);
+    if (orderRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan' });
+    }
+    const order = orderRows[0];
+    if (order.user_id !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ success: false, message: 'Akses ditolak' });
+    }
+
+    const [existing] = await pool.query(
+      "SELECT id FROM order_returns WHERE order_id = ? AND status IN ('pending', 'approved')",
+      [Number(order_id)]
+    );
+    if (existing.length > 0) {
+      if (req.file) removeUploadedFile(`/uploads/${req.file.filename}`);
+      return res.status(409).json({
+        success: false,
+        message: 'Pengajuan retur untuk pesanan ini sedang diproses',
+      });
+    }
+
+    const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const returnCode = `RTR-${datePart}-${Math.floor(100 + Math.random() * 900)}`;
+    const evidenceUrl = req.file ? `/uploads/${req.file.filename}` : null;
+    const requestedRefund =
+      refund_amount && Number(refund_amount) > 0
+        ? Math.min(Number(order.total_amount), Number(refund_amount))
+        : Number(order.total_amount);
+
+    const [result] = await pool.query(
+      `INSERT INTO order_returns
+       (return_code, order_id, user_id, reason, description, refund_amount, refund_method, evidence_url, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+      [
+        returnCode,
+        Number(order_id),
+        req.user.id,
+        String(reason).trim(),
+        description ? String(description).trim() : null,
+        requestedRefund,
+        refund_method ? String(refund_method).trim() : null,
+        evidenceUrl,
+      ]
+    );
+
+    const [created] = await pool.query('SELECT * FROM order_returns WHERE id = ?', [result.insertId]);
+    res.status(201).json({
+      success: true,
+      message: 'Pengajuan retur & pengembalian dana berhasil dikirim',
+      data: { ...created[0], refund_amount: Number(created[0].refund_amount) },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal mengajukan retur', error: err.message });
+  }
+});
+
+app.patch('/api/returns/:id/status', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, admin_notes } = req.body;
+    const allowed = ['pending', 'approved', 'refunded', 'rejected'];
+    if (!allowed.includes(status)) {
+      return res.status(400).json({ success: false, message: 'Status retur tidak valid' });
+    }
+    const [rows] = await pool.query('SELECT id FROM order_returns WHERE id = ?', [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Data retur tidak ditemukan' });
+    }
+    await pool.query(
+      'UPDATE order_returns SET status = ?, admin_notes = COALESCE(?, admin_notes) WHERE id = ?',
+      [status, admin_notes !== undefined ? admin_notes : null, id]
+    );
+    const [updated] = await pool.query('SELECT * FROM order_returns WHERE id = ?', [id]);
+    res.json({
+      success: true,
+      message: 'Status pengajuan retur diperbarui',
+      data: { ...updated[0], refund_amount: Number(updated[0].refund_amount) },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memperbarui status retur', error: err.message });
   }
 });
 
@@ -1422,14 +1985,17 @@ app.get('/api/admin/stats', authenticateToken, requireAdmin, async (_req, res) =
       "SELECT COUNT(*) AS total FROM orders WHERE status IN ('pending', 'waiting_verification')"
     );
     const [[revenueRow]] = await pool.query(
-      "SELECT COALESCE(SUM(total_amount), 0) AS total FROM orders WHERE status IN ('paid', 'processing', 'shipped', 'completed')"
+      "SELECT COALESCE(SUM(total_amount), 0) AS total FROM orders WHERE status IN ('paid', 'processing', 'ready_to_ship', 'shipped', 'delivered', 'completed')"
     );
     const [[memberCount]] = await pool.query('SELECT COUNT(*) AS total FROM memberships');
     const [[pendingMemberCount]] = await pool.query(
       "SELECT COUNT(*) AS total FROM memberships WHERE status = 'pending'"
     );
+    const [[pendingReturnCount]] = await pool.query(
+      "SELECT COUNT(*) AS total FROM order_returns WHERE status = 'pending'"
+    );
     const [recentOrders] = await pool.query(
-      `SELECT o.id, o.order_code, o.recipient_name, o.total_amount, o.status, o.created_at
+      `SELECT o.id, o.order_code, o.tracking_number, o.recipient_name, o.total_amount, o.status, o.created_at
        FROM orders o ORDER BY o.created_at DESC LIMIT 5`
     );
 
@@ -1444,6 +2010,7 @@ app.get('/api/admin/stats', authenticateToken, requireAdmin, async (_req, res) =
         total_revenue: Number(revenueRow.total),
         total_memberships: memberCount.total,
         pending_memberships: pendingMemberCount.total,
+        pending_returns: pendingReturnCount.total,
         recent_orders: recentOrders.map((o) => ({ ...o, total_amount: Number(o.total_amount) })),
       },
     });
@@ -1900,20 +2467,38 @@ app.get('/api/settings', async (_req, res) => {
 
 app.put('/api/settings', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    const { store_name, tagline, address, phone, instagram_url, tiktok_url, facebook_url } = req.body;
+    const {
+      store_name,
+      tagline,
+      address,
+      phone,
+      default_shipping_cost,
+      free_shipping_min,
+      gercep_fresh_min,
+      cod_admin_fee,
+      instagram_url,
+      tiktok_url,
+      facebook_url,
+    } = req.body;
     if (!store_name || !String(store_name).trim()) {
       return res.status(400).json({ success: false, message: 'Nama toko wajib diisi' });
     }
 
     await pool.query(
       `UPDATE store_settings
-       SET store_name = ?, tagline = ?, address = ?, phone = ?, instagram_url = ?, tiktok_url = ?, facebook_url = ?
+       SET store_name = ?, tagline = ?, address = ?, phone = ?,
+           default_shipping_cost = ?, free_shipping_min = ?, gercep_fresh_min = ?, cod_admin_fee = ?,
+           instagram_url = ?, tiktok_url = ?, facebook_url = ?
        WHERE id = 1`,
       [
         String(store_name).trim(),
         tagline ? String(tagline).trim() : null,
         address ? String(address).trim() : null,
         phone ? String(phone).trim() : null,
+        default_shipping_cost !== undefined ? Math.max(0, Number(default_shipping_cost)) : 15000,
+        free_shipping_min !== undefined ? Math.max(0, Number(free_shipping_min)) : 100000,
+        gercep_fresh_min !== undefined ? Math.max(0, Number(gercep_fresh_min)) : 30000,
+        cod_admin_fee !== undefined ? Math.max(0, Number(cod_admin_fee)) : 5000,
         instagram_url ? String(instagram_url).trim() : null,
         tiktok_url ? String(tiktok_url).trim() : null,
         facebook_url ? String(facebook_url).trim() : null,

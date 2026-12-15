@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
+import { isGercepFreshItem } from '@/utils/format';
 
 const CartContext = createContext(null);
 const CART_KEY = 'mahatani_cart';
@@ -40,7 +41,18 @@ export function CartProvider({ children }) {
         }
         toast.success(`"${product.name}" diperbarui di keranjang`);
         return prev.map((i) =>
-          i.product_id === product.id ? { ...i, quantity: nextQty, stock: product.stock } : i
+          i.product_id === product.id
+            ? {
+                ...i,
+                quantity: nextQty,
+                stock: product.stock,
+                category_id: product.category_id ?? i.category_id,
+                category_name: product.category_name ?? i.category_name,
+                category_slug: product.category_slug ?? i.category_slug,
+                category_has_membership:
+                  product.category_has_membership ?? i.category_has_membership,
+              }
+            : i
         );
       }
 
@@ -56,6 +68,10 @@ export function CartProvider({ children }) {
           original_price: Number(product.price),
           image: product.primary_image || product.images?.[0]?.image_url || null,
           stock: product.stock,
+          category_id: product.category_id || null,
+          category_name: product.category_name || null,
+          category_slug: product.category_slug || null,
+          category_has_membership: Boolean(product.category_has_membership),
           quantity: Math.min(product.stock, quantity),
         },
       ];
@@ -86,8 +102,21 @@ export function CartProvider({ children }) {
 
   const summary = useMemo(() => {
     const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
-    const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-    return { totalItems, subtotal };
+    let subtotal = 0;
+    let gercepFreshSubtotal = 0;
+    let otherSubtotal = 0;
+
+    for (const item of items) {
+      const line = item.price * item.quantity;
+      subtotal += line;
+      if (isGercepFreshItem(item)) {
+        gercepFreshSubtotal += line;
+      } else {
+        otherSubtotal += line;
+      }
+    }
+
+    return { totalItems, subtotal, gercepFreshSubtotal, otherSubtotal };
   }, [items]);
 
   return (
@@ -96,6 +125,8 @@ export function CartProvider({ children }) {
         items,
         totalItems: summary.totalItems,
         subtotal: summary.subtotal,
+        gercepFreshSubtotal: summary.gercepFreshSubtotal,
+        otherSubtotal: summary.otherSubtotal,
         addToCart,
         updateQuantity,
         removeFromCart,

@@ -12,6 +12,7 @@ import {
   Phone,
   Instagram,
   Facebook,
+  RotateCcw,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
@@ -141,6 +142,12 @@ export default function BuyerLayout({ children }) {
             </NavLink>
             <NavLink to="/pesanan" className={navLinkClass}>
               Pesanan
+            </NavLink>
+            <NavLink to="/retur" className={navLinkClass}>
+              <span className="inline-flex items-center gap-1">
+                <RotateCcw className="w-3.5 h-3.5" />
+                Retur
+              </span>
             </NavLink>
 
             <div className="h-5 w-px bg-slate-200 mx-2" />

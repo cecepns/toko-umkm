@@ -183,7 +183,7 @@ export default function FruitMembershipModal({ isOpen, onClose, category }) {
     >
       <div className="space-y-4">
         {/* Highlight Banner */}
-        <div className="rounded-2xl bg-gradient-to-r from-brand-800 via-brand-700 to-sky-600 text-white p-4 space-y-2">
+        <div className="rounded-2xl bg-gradient-to-r from-brand-900 via-brand-700 to-brand-600 text-white p-4 space-y-2">
           <div className="flex items-start justify-between gap-3">
             <div>
               <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-gold-400">

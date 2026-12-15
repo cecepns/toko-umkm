@@ -10,6 +10,7 @@ import {
   Star,
   X,
   Image as ImageIcon,
+  Video,
 } from 'lucide-react';
 import { API_ENDPOINTS } from '@/utils/endpoints';
 import {
@@ -77,6 +78,9 @@ export default function AdminProductsPage() {
   const [newFiles, setNewFiles] = useState([]);
   const [newPreviews, setNewPreviews] = useState([]);
   const [primaryNewIndex, setPrimaryNewIndex] = useState(0);
+  const [videoFile, setVideoFile] = useState(null);
+  const [videoPreview, setVideoPreview] = useState('');
+  const [removeVideo, setRemoveVideo] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -149,6 +153,9 @@ export default function AdminProductsPage() {
     setNewFiles([]);
     setNewPreviews([]);
     setPrimaryNewIndex(0);
+    setVideoFile(null);
+    setVideoPreview('');
+    setRemoveVideo(false);
     setModalOpen(true);
   };
 
@@ -175,7 +182,38 @@ export default function AdminProductsPage() {
     setNewFiles([]);
     setNewPreviews([]);
     setPrimaryNewIndex(0);
+    setVideoFile(null);
+    setVideoPreview(prod.video_url ? resolveAssetUrl(prod.video_url) : '');
+    setRemoveVideo(false);
     setModalOpen(true);
+  };
+
+  const handleVideoSelected = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) {
+      toast.error('Ukuran video maksimal 50 MB');
+      return;
+    }
+    const objectUrl = URL.createObjectURL(file);
+    const probe = document.createElement('video');
+    probe.preload = 'metadata';
+    probe.onloadedmetadata = () => {
+      if (probe.duration > 60.5) {
+        URL.revokeObjectURL(objectUrl);
+        toast.error('Durasi video maksimal 1 menit (60 detik)');
+        return;
+      }
+      setVideoFile(file);
+      setVideoPreview(objectUrl);
+      setRemoveVideo(false);
+    };
+    probe.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      toast.error('File video tidak dapat dibaca. Gunakan format MP4/WEBM.');
+    };
+    probe.src = objectUrl;
   };
 
   const handleFilesSelected = (e) => {
@@ -240,6 +278,11 @@ export default function AdminProductsPage() {
       newFiles.forEach((file) => {
         formData.append('images', file);
       });
+      if (videoFile) {
+        formData.append('video', videoFile);
+      } else if (editing && removeVideo) {
+        formData.append('remove_video', '1');
+      }
 
       if (editing) {
         await requestPut(API_ENDPOINTS.PRODUCTS.DETAIL(editing.id), formData);
@@ -697,6 +740,48 @@ export default function AdminProductsPage() {
                     </div>
                   );
                 })}
+              </div>
+            )}
+          </div>
+
+          {/* Product Video Upload (Max 1 Minute) */}
+          <div className="space-y-2.5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-slate-800">
+                  Video Produk (Opsional, Maks. 1 Menit)
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Format MP4/WEBM/MOV, durasi maksimal 60 detik.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer">
+                <Video className="w-3.5 h-3.5 text-brand-700" />
+                {videoPreview ? 'Ganti Video' : 'Tambah Video'}
+                <input
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime,video/ogg"
+                  className="hidden"
+                  onChange={handleVideoSelected}
+                />
+              </label>
+            </div>
+
+            {videoPreview && (
+              <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-black">
+                <video src={videoPreview} controls className="w-full max-h-48 object-contain" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVideoFile(null);
+                    setVideoPreview('');
+                    setRemoveVideo(true);
+                  }}
+                  className="absolute top-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold shadow"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Hapus Video
+                </button>
               </div>
             )}
           </div>

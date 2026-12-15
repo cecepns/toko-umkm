@@ -14,6 +14,10 @@ import {
   ChevronLeft,
   ChevronRight,
   BadgeCheck,
+  RotateCcw,
+  Truck,
+  Zap,
+  QrCode,
 } from 'lucide-react';
 import { API_ENDPOINTS } from '@/utils/endpoints';
 import { requestGet } from '@/utils/request';
@@ -226,7 +230,7 @@ export default function HomePage() {
         )}
 
         {/* Store Hero Section */}
-        <section className="rounded-2xl bg-gradient-to-r from-brand-900 via-brand-700 to-sky-600 text-white p-5 sm:p-8 shadow-sm">
+        <section className="rounded-2xl bg-gradient-to-r from-brand-900 via-brand-700 to-brand-600 text-white p-5 sm:p-8 shadow-sm">
           <div className="flex flex-col md:flex-row items-center justify-between gap-6">
             <div className="space-y-3 max-w-xl text-center md:text-left">
               <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-gold-400">
@@ -266,6 +270,77 @@ export default function HomePage() {
               </div>
             </div>
           </div>
+        </section>
+
+        {/* Store Service & Return Shortcuts */}
+        <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+          <Link
+            to="/retur"
+            className="flex items-center gap-3 p-3.5 rounded-2xl bg-white border border-rose-200/80 hover:border-rose-400 hover:shadow-sm transition-all group"
+          >
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 group-hover:bg-rose-600 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+              <RotateCcw className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-bold text-slate-900 leading-tight">
+                Retur &amp; Dana
+              </p>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                Pengembalian dana mudah
+              </p>
+            </div>
+          </Link>
+
+          <Link
+            to="/katalog?category_id=1"
+            className="flex items-center gap-3 p-3.5 rounded-2xl bg-white border border-emerald-200/80 hover:border-emerald-400 hover:shadow-sm transition-all"
+          >
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+              <Zap className="w-5 h-5 fill-emerald-500" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-bold italic text-emerald-700 leading-tight">
+                Gercep Fresh
+              </p>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                Min. belanja Rp 30rb
+              </p>
+            </div>
+          </Link>
+
+          <Link
+            to="/katalog"
+            className="flex items-center gap-3 p-3.5 rounded-2xl bg-white border border-slate-200/80 hover:border-brand-400 hover:shadow-sm transition-all"
+          >
+            <div className="w-10 h-10 rounded-xl bg-brand-50 text-brand-700 flex items-center justify-center shrink-0">
+              <Truck className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-bold text-slate-900 leading-tight">
+                Gratis Ongkir
+              </p>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                Min. Rp 100rb (non-Fresh)
+              </p>
+            </div>
+          </Link>
+
+          <Link
+            to="/pesanan"
+            className="flex items-center gap-3 p-3.5 rounded-2xl bg-white border border-slate-200/80 hover:border-brand-400 hover:shadow-sm transition-all"
+          >
+            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+              <QrCode className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-bold text-slate-900 leading-tight">
+                COD &amp; Lacak Resi
+              </p>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                Pantau step pengiriman
+              </p>
+            </div>
+          </Link>
         </section>
 
         {/* Categories */}

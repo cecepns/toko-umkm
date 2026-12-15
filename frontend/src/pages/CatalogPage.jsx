@@ -185,7 +185,7 @@ export default function CatalogPage() {
 
         {/* Membership CTA Banner when viewing Buah & Sayur */}
         {isMembershipActiveCat && (
-          <div className="rounded-2xl bg-gradient-to-r from-brand-800 via-brand-700 to-sky-600 text-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-r from-brand-900 via-brand-700 to-brand-600 text-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
             <div className="space-y-1">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-gold-400">
                 <BadgeCheck className="w-4 h-4" />

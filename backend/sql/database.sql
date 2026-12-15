@@ -13,6 +13,9 @@ USE `umkm_toko_online`;
 -- ----------------------------------------------------------
 -- Drop tables in reverse foreign-key order
 -- ----------------------------------------------------------
+DROP TABLE IF EXISTS `order_returns`;
+DROP TABLE IF EXISTS `product_reviews`;
+DROP TABLE IF EXISTS `order_tracking_logs`;
 DROP TABLE IF EXISTS `banners`;
 DROP TABLE IF EXISTS `memberships`;
 DROP TABLE IF EXISTS `order_items`;
@@ -23,6 +26,7 @@ DROP TABLE IF EXISTS `products`;
 DROP TABLE IF EXISTS `sub_categories`;
 DROP TABLE IF EXISTS `categories`;
 DROP TABLE IF EXISTS `users`;
+DROP TABLE IF EXISTS `store_settings`;
 
 -- ----------------------------------------------------------
 -- 1. Users Table (Admin & Pembeli)
@@ -81,7 +85,7 @@ CREATE TABLE `sub_categories` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------
--- 4. Products Table
+-- 4. Products Table (with optional max 1-minute video)
 -- ----------------------------------------------------------
 CREATE TABLE `products` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -95,6 +99,7 @@ CREATE TABLE `products` (
   `stock` INT NOT NULL DEFAULT 0,
   `unit` VARCHAR(40) NOT NULL DEFAULT 'Pcs',
   `weight_gram` INT NOT NULL DEFAULT 500,
+  `video_url` VARCHAR(255) DEFAULT NULL,
   `description` TEXT DEFAULT NULL,
   `is_featured` TINYINT(1) NOT NULL DEFAULT 0,
   `is_active` TINYINT(1) NOT NULL DEFAULT 1,
@@ -148,31 +153,36 @@ CREATE TABLE `payment_accounts` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------
--- 7. Orders Table
+-- 7. Orders Table (with shipping method, resi/barcode & step tracking)
 -- ----------------------------------------------------------
 CREATE TABLE `orders` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `order_code` VARCHAR(40) NOT NULL,
+  `tracking_number` VARCHAR(60) DEFAULT NULL,
   `user_id` INT UNSIGNED NOT NULL,
   `payment_account_id` INT UNSIGNED DEFAULT NULL,
-  `payment_type` ENUM('bank_transfer', 'qris') NOT NULL DEFAULT 'bank_transfer',
-  `payment_bank_name` VARCHAR(100) NOT NULL,
+  `payment_type` ENUM('bank_transfer', 'qris', 'cod') NOT NULL DEFAULT 'bank_transfer',
+  `payment_bank_name` VARCHAR(100) NOT NULL DEFAULT 'COD',
   `payment_account_number` VARCHAR(80) DEFAULT NULL,
   `payment_account_holder` VARCHAR(120) DEFAULT NULL,
   `payment_qris_image_url` VARCHAR(255) DEFAULT NULL,
+  `shipping_method` ENUM('cod', 'custom_shipping', 'member_free') NOT NULL DEFAULT 'custom_shipping',
+  `courier_name` VARCHAR(80) DEFAULT NULL,
   `recipient_name` VARCHAR(120) NOT NULL,
   `recipient_phone` VARCHAR(30) NOT NULL,
   `shipping_address` TEXT NOT NULL,
   `notes` TEXT DEFAULT NULL,
   `subtotal` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
   `shipping_cost` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+  `cod_fee` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
   `total_amount` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
   `payment_proof_url` VARCHAR(255) DEFAULT NULL,
-  `status` ENUM('pending', 'waiting_verification', 'paid', 'processing', 'shipped', 'completed', 'cancelled') NOT NULL DEFAULT 'pending',
+  `status` ENUM('pending', 'waiting_verification', 'paid', 'processing', 'ready_to_ship', 'shipped', 'delivered', 'completed', 'cancelled') NOT NULL DEFAULT 'pending',
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_orders_code` (`order_code`),
+  UNIQUE KEY `uk_orders_tracking_number` (`tracking_number`),
   KEY `idx_orders_user` (`user_id`),
   KEY `idx_orders_status` (`status`),
   CONSTRAINT `fk_orders_user`
@@ -207,7 +217,82 @@ CREATE TABLE `order_items` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------
--- 9. Memberships Table (Member Buah & Sayur - Rp 20.000/bulan)
+-- 9. Order Tracking Logs (Step-by-Step Scan History)
+-- ----------------------------------------------------------
+CREATE TABLE `order_tracking_logs` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `order_id` INT UNSIGNED NOT NULL,
+  `status` VARCHAR(40) NOT NULL,
+  `title` VARCHAR(120) NOT NULL,
+  `description` VARCHAR(255) DEFAULT NULL,
+  `location` VARCHAR(120) DEFAULT NULL,
+  `scanned_by` INT UNSIGNED DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_tracking_logs_order` (`order_id`),
+  CONSTRAINT `fk_tracking_logs_order`
+    FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------
+-- 10. Product Reviews Table (Rating, Comment & Photo)
+-- ----------------------------------------------------------
+CREATE TABLE `product_reviews` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `order_id` INT UNSIGNED NOT NULL,
+  `product_id` INT UNSIGNED NOT NULL,
+  `user_id` INT UNSIGNED NOT NULL,
+  `rating` TINYINT UNSIGNED NOT NULL,
+  `comment` TEXT DEFAULT NULL,
+  `photo_url` VARCHAR(255) DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_review_order_product` (`order_id`, `product_id`),
+  KEY `idx_reviews_product` (`product_id`),
+  CONSTRAINT `fk_reviews_order`
+    FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_reviews_product`
+    FOREIGN KEY (`product_id`) REFERENCES `products` (`id`)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_reviews_user`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------
+-- 11. Order Returns / Refunds Table (Retur & Pengembalian Dana)
+-- ----------------------------------------------------------
+CREATE TABLE `order_returns` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `return_code` VARCHAR(40) NOT NULL,
+  `order_id` INT UNSIGNED NOT NULL,
+  `user_id` INT UNSIGNED NOT NULL,
+  `reason` VARCHAR(160) NOT NULL,
+  `description` TEXT DEFAULT NULL,
+  `refund_amount` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+  `refund_method` VARCHAR(120) DEFAULT NULL,
+  `evidence_url` VARCHAR(255) DEFAULT NULL,
+  `status` ENUM('pending', 'approved', 'refunded', 'rejected') NOT NULL DEFAULT 'pending',
+  `admin_notes` TEXT DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_returns_code` (`return_code`),
+  KEY `idx_returns_order` (`order_id`),
+  KEY `idx_returns_user` (`user_id`),
+  CONSTRAINT `fk_returns_order`
+    FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_returns_user`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------
+-- 12. Memberships Table (Member Buah & Sayur - Rp 20.000/bulan)
 -- ----------------------------------------------------------
 CREATE TABLE `memberships` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -245,7 +330,7 @@ CREATE TABLE `memberships` (
     ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `banners` (
+CREATE TABLE `banners` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `title` VARCHAR(160) DEFAULT NULL,
   `subtitle` VARCHAR(255) DEFAULT NULL,
@@ -258,12 +343,16 @@ CREATE TABLE IF NOT EXISTS `banners` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `store_settings` (
+CREATE TABLE `store_settings` (
   `id` TINYINT UNSIGNED NOT NULL DEFAULT 1,
   `store_name` VARCHAR(120) NOT NULL DEFAULT 'TOKO UMKM',
   `tagline` VARCHAR(180) DEFAULT 'Belanja Kebutuhan Harian & Produk UMKM Terlengkap',
   `address` TEXT DEFAULT NULL,
   `phone` VARCHAR(40) DEFAULT NULL,
+  `default_shipping_cost` DECIMAL(12, 2) NOT NULL DEFAULT 15000.00,
+  `free_shipping_min` DECIMAL(12, 2) NOT NULL DEFAULT 100000.00,
+  `gercep_fresh_min` DECIMAL(12, 2) NOT NULL DEFAULT 30000.00,
+  `cod_admin_fee` DECIMAL(12, 2) NOT NULL DEFAULT 5000.00,
   `instagram_url` VARCHAR(255) DEFAULT NULL,
   `tiktok_url` VARCHAR(255) DEFAULT NULL,
   `facebook_url` VARCHAR(255) DEFAULT NULL,
@@ -271,8 +360,8 @@ CREATE TABLE IF NOT EXISTS `store_settings` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT INTO `store_settings` (`id`, `store_name`, `tagline`, `address`, `phone`) VALUES
-(1, 'TOKO UMKM', 'Belanja Kebutuhan Harian & Produk UMKM Terlengkap', 'Gang Nyilapda Kriya, RT.30/RW.07, Desa Tugu Lor, Kec. Sliyeg, Kab. Indramayu, Jawa Barat 45281, Indonesia', '081229001234');
+INSERT INTO `store_settings` (`id`, `store_name`, `tagline`, `address`, `phone`, `default_shipping_cost`, `free_shipping_min`, `gercep_fresh_min`, `cod_admin_fee`) VALUES
+(1, 'TOKO UMKM', 'Belanja Kebutuhan Harian & Produk UMKM Terlengkap', 'Gang Nyilapda Kriya, RT.30/RW.07, Desa Tugu Lor, Kec. Sliyeg, Kab. Indramayu, Jawa Barat 45281, Indonesia', '081229001234', 15000.00, 100000.00, 30000.00, 5000.00);
 
 -- ==========================================================
 -- Sample Seed Data
@@ -321,12 +410,16 @@ INSERT INTO `payment_accounts` (`id`, `type`, `bank_name`, `account_number`, `ac
 (2, 'bank_transfer', 'Bank BCA', '3620-8812-90', 'TOKO UMKM', NULL, 'Bebas biaya admin antar sesama BCA.', 1),
 (3, 'qris', 'QRIS TOKO UMKM', NULL, 'TOKO UMKM INDRAMAYU', '/uploads/samples/qris-mahatani.png', 'Scan QRIS melalui aplikasi e-wallet atau mobile banking apa saja.', 1);
 
-INSERT INTO `orders` (`id`, `order_code`, `user_id`, `payment_account_id`, `payment_type`, `payment_bank_name`, `payment_account_number`, `payment_account_holder`, `recipient_name`, `recipient_phone`, `shipping_address`, `notes`, `subtotal`, `shipping_cost`, `total_amount`, `status`) VALUES
-(1, 'UMKM-20261201-001', 2, 1, 'bank_transfer', 'Bank BRI', '5890-0101-2345-531', 'TOKO UMKM', 'Siti Aminah', '085641234567', 'Desa Tugu Lor RT 02 RW 01, Kec. Sliyeg, Kab. Indramayu', 'Kirim sore hari', 80000, 15000, 95000, 'processing');
+INSERT INTO `orders` (`id`, `order_code`, `tracking_number`, `user_id`, `payment_account_id`, `payment_type`, `payment_bank_name`, `payment_account_number`, `payment_account_holder`, `shipping_method`, `courier_name`, `recipient_name`, `recipient_phone`, `shipping_address`, `notes`, `subtotal`, `shipping_cost`, `cod_fee`, `total_amount`, `status`) VALUES
+(1, 'UMKM-20261201-001', 'RESI-UMKM-261201-001', 2, 1, 'bank_transfer', 'Bank BRI', '5890-0101-2345-531', 'TOKO UMKM', 'custom_shipping', 'Kurir Toko', 'Siti Aminah', '085641234567', 'Desa Tugu Lor RT 02 RW 01, Kec. Sliyeg, Kab. Indramayu', 'Kirim sore hari', 80000, 15000, 0, 95000, 'processing');
 
 INSERT INTO `order_items` (`order_id`, `product_id`, `product_name`, `product_image`, `unit`, `price`, `quantity`, `subtotal`) VALUES
 (1, 1, 'Mangga Gedong Gincu Indramayu Segar 1 Kg', NULL, '1 Kg', 32000, 1, 32000),
 (1, 2, 'Paket Sayur Segar Harian + Tomat & Cabai', NULL, '1 Paket', 24000, 2, 48000);
+
+INSERT INTO `order_tracking_logs` (`order_id`, `status`, `title`, `description`, `location`) VALUES
+(1, 'paid', 'Pembayaran Dikonfirmasi', 'Pembayaran telah diterima oleh toko.', 'TOKO UMKM Sliyeg'),
+(1, 'processing', 'Pesanan Sedang Diproses', 'Pesanan sedang disiapkan dan dikemas oleh tim toko.', 'Gudang TOKO UMKM Indramayu');
 
 INSERT INTO `banners` (`id`, `title`, `subtitle`, `image_url`, `link_url`, `sort_order`, `is_active`) VALUES
 (1, NULL, NULL, '/uploads/samples/banner-buah-sayur.jpeg', '/katalog?category_id=1', 1, 1),

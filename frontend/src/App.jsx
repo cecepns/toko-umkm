@@ -12,6 +12,7 @@ import ProductDetailPage from '@/pages/ProductDetailPage';
 import CartPage from '@/pages/CartPage';
 import CheckoutPage from '@/pages/CheckoutPage';
 import OrdersPage from '@/pages/OrdersPage';
+import ReturnsPage from '@/pages/ReturnsPage';
 import AuthPage from '@/pages/AuthPage';
 import AccountPage from '@/pages/AccountPage';
 
@@ -24,6 +25,7 @@ import AdminOrdersPage from '@/pages/admin/AdminOrdersPage';
 import AdminBannersPage from '@/pages/admin/AdminBannersPage';
 import AdminSettingsPage from '@/pages/admin/AdminSettingsPage';
 import AdminMembershipsPage from '@/pages/admin/AdminMembershipsPage';
+import AdminReturnsPage from '@/pages/admin/AdminReturnsPage';
 
 export default function App() {
   return (
@@ -52,6 +54,7 @@ export default function App() {
             <Route path="/keranjang" element={<CartPage />} />
             <Route path="/checkout" element={<CheckoutPage />} />
             <Route path="/pesanan" element={<OrdersPage />} />
+            <Route path="/retur" element={<ReturnsPage />} />
             <Route path="/masuk" element={<AuthPage />} />
             <Route path="/akun" element={<AccountPage />} />
 
@@ -62,6 +65,7 @@ export default function App() {
             <Route path="/admin/sub-kategori" element={<AdminSubCategoriesPage />} />
             <Route path="/admin/pembayaran" element={<AdminPaymentsPage />} />
             <Route path="/admin/pesanan" element={<AdminOrdersPage />} />
+            <Route path="/admin/retur" element={<AdminReturnsPage />} />
             <Route path="/admin/member" element={<AdminMembershipsPage />} />
             <Route path="/admin/banner" element={<AdminBannersPage />} />
             <Route path="/admin/pengaturan" element={<AdminSettingsPage />} />

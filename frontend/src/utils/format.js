@@ -19,14 +19,34 @@ export const formatDate = (dateStr) => {
   }).format(new Date(dateStr));
 };
 
+export const isGercepFreshItem = (item) =>
+  Boolean(item?.category_has_membership) ||
+  item?.category_slug === 'buah-sayur' ||
+  /buah.*sayur/i.test(item?.category_name || '');
+
 export const ORDER_STATUS_META = {
   pending: { label: 'Menunggu Pembayaran', color: 'bg-amber-100 text-amber-800 border-amber-200' },
   waiting_verification: { label: 'Menunggu Verifikasi', color: 'bg-blue-100 text-blue-800 border-blue-200' },
-  paid: { label: 'Sudah Dibayar', color: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+  paid: { label: 'Pembayaran Dikonfirmasi', color: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
   processing: { label: 'Sedang Diproses', color: 'bg-indigo-100 text-indigo-800 border-indigo-200' },
-  shipped: { label: 'Dalam Pengiriman', color: 'bg-purple-100 text-purple-800 border-purple-200' },
+  ready_to_ship: { label: 'Siap Dikirim (Scan Muat)', color: 'bg-cyan-100 text-cyan-800 border-cyan-200' },
+  shipped: { label: 'Sedang Diperjalanan', color: 'bg-purple-100 text-purple-800 border-purple-200' },
+  delivered: { label: 'Sampai di Tujuan', color: 'bg-teal-100 text-teal-800 border-teal-200' },
   completed: { label: 'Selesai', color: 'bg-brand-100 text-brand-800 border-brand-200' },
   cancelled: { label: 'Dibatalkan', color: 'bg-rose-100 text-rose-800 border-rose-200' },
+};
+
+export const SHIPPING_METHOD_META = {
+  cod: 'COD Tim Toko (+Rp 5.000)',
+  custom_shipping: 'Ongkir Diatur Toko',
+  member_free: 'Gratis Ongkir Member',
+};
+
+export const RETURN_STATUS_META = {
+  pending: { label: 'Menunggu Tinjauan', color: 'bg-amber-100 text-amber-800 border-amber-200' },
+  approved: { label: 'Disetujui', color: 'bg-blue-100 text-blue-800 border-blue-200' },
+  refunded: { label: 'Dana Dikembalikan', color: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+  rejected: { label: 'Ditolak', color: 'bg-rose-100 text-rose-800 border-rose-200' },
 };
 
 export const MEMBERSHIP_STATUS_META = {

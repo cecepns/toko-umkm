@@ -24,6 +24,7 @@ export const API_ENDPOINTS = {
     DETAIL: (id) => `/products/${id}`,
     UPDATE: (id) => `/products/${id}`,
     DELETE: (id) => `/products/${id}`,
+    REVIEWS: (id) => `/products/${id}/reviews`,
   },
   PAYMENT_ACCOUNTS: {
     LIST: '/payment-accounts',
@@ -39,9 +40,19 @@ export const API_ENDPOINTS = {
   ORDERS: {
     LIST: '/orders',
     CREATE: '/orders',
+    CHECKOUT_META: '/orders/checkout-meta',
+    BY_CODE: (code) => `/orders/by-code/${encodeURIComponent(code)}`,
     DETAIL: (id) => `/orders/${id}`,
     PAYMENT_PROOF: (id) => `/orders/${id}/payment-proof`,
     UPDATE_STATUS: (id) => `/orders/${id}/status`,
+  },
+  REVIEWS: {
+    CREATE: '/reviews',
+  },
+  RETURNS: {
+    LIST: '/returns',
+    CREATE: '/returns',
+    UPDATE_STATUS: (id) => `/returns/${id}/status`,
   },
   MEMBERSHIPS: {
     LIST: '/memberships',

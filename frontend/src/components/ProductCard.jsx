@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ShoppingCart, Package, Zap } from 'lucide-react';
+import { ShoppingCart, Package, Zap, Star } from 'lucide-react';
 import { resolveAssetUrl } from '@/utils/api';
-import { formatRupiah } from '@/utils/format';
+import { formatRupiah, isGercepFreshItem } from '@/utils/format';
 import { useCart } from '@/context/CartContext';
 import { useMembership } from '@/context/MembershipContext';
 
@@ -15,11 +15,6 @@ const getInitials = (name) => {
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return `${words[0][0]}${words[1][0]}`.toUpperCase();
 };
-
-const isFruitVegProduct = (product) =>
-  Boolean(product?.category_has_membership) ||
-  product?.category_slug === 'buah-sayur' ||
-  /buah.*sayur/i.test(product?.category_name || '');
 
 export default function ProductCard({ product }) {
   const { addToCart } = useCart();
@@ -39,7 +34,7 @@ export default function ProductCard({ product }) {
   const rawImage = product.primary_image || product.images?.[0]?.image_url;
   const imageUrl = !imgError && rawImage ? resolveAssetUrl(rawImage) : '';
   const imageCount = product.images?.length || 0;
-  const isGercepFresh = isFruitVegProduct(product);
+  const isGercepFresh = isGercepFreshItem(product);
 
   return (
     <div className="group bg-white rounded-2xl border border-slate-200/80 hover:border-brand-500/60 hover:shadow-md transition-all duration-200 flex flex-col overflow-hidden">
@@ -122,9 +117,15 @@ export default function ProductCard({ product }) {
               </span>
             )}
 
-            <p className="text-[11px] text-slate-400 mt-1">
-              Stok {product.stock} • Terjual {product.sold_count || 0}
-            </p>
+            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 mt-1">
+              <span>Stok {product.stock} • Terjual {product.sold_count || 0}</span>
+              {Number(product.review_count) > 0 && (
+                <span className="inline-flex items-center gap-0.5 text-slate-600 font-semibold">
+                  <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                  {product.avg_rating} ({product.review_count})
+                </span>
+              )}
+            </div>
           </div>
 
           {isGercepFresh && (

@@ -23,7 +23,7 @@ export default defineConfig({
         name: 'TOKO UMKM - Belanja Online Kebutuhan Harian',
         short_name: 'TOKO UMKM',
         description: 'Toko Online Kebutuhan Harian & Produk UMKM - Sliyeg, Indramayu, Jawa Barat',
-        theme_color: '#1d4ed8',
+        theme_color: '#00793a',
         background_color: '#f8fafc',
         display: 'standalone',
         scope: '/',

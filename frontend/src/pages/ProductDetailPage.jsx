@@ -8,11 +8,13 @@ import {
   CheckCircle2,
   Package,
   Zap,
+  Star,
+  Video,
 } from 'lucide-react';
 import { API_ENDPOINTS } from '@/utils/endpoints';
 import { requestGet } from '@/utils/request';
 import { resolveAssetUrl } from '@/utils/api';
-import { formatRupiah } from '@/utils/format';
+import { formatRupiah, formatDate, isGercepFreshItem } from '@/utils/format';
 import { useCart } from '@/context/CartContext';
 import { useMembership } from '@/context/MembershipContext';
 import BuyerLayout from '@/components/BuyerLayout';
@@ -36,16 +38,20 @@ export default function ProductDetailPage() {
 
   const [product, setProduct] = useState(null);
   const [activeImage, setActiveImage] = useState('');
+  const [showVideo, setShowVideo] = useState(false);
   const [imgError, setImgError] = useState(false);
   const [brokenThumbs, setBrokenThumbs] = useState({});
   const [qty, setQty] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [reviews, setReviews] = useState([]);
+  const [reviewSummary, setReviewSummary] = useState({ average_rating: 0, total: 0 });
 
   useEffect(() => {
     let active = true;
     const loadProduct = async () => {
       setLoading(true);
       setImgError(false);
+      setShowVideo(false);
       setBrokenThumbs({});
       try {
         const res = await requestGet(API_ENDPOINTS.PRODUCTS.DETAIL(id));
@@ -54,6 +60,16 @@ export default function ProductDetailPage() {
         setProduct(data);
         const firstImg = data?.primary_image || data?.images?.[0]?.image_url || '';
         setActiveImage(firstImg);
+
+        if (data?.id) {
+          requestGet(API_ENDPOINTS.PRODUCTS.REVIEWS(data.id), { limit: 20 })
+            .then((revRes) => {
+              if (!active) return;
+              setReviews(revRes.data || []);
+              setReviewSummary(revRes.summary || { average_rating: 0, total: 0 });
+            })
+            .catch(() => {});
+        }
       } catch {
         if (active) setProduct(null);
       } finally {
@@ -127,10 +143,17 @@ export default function ProductDetailPage() {
         </button>
 
         <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-8 shadow-xs grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-10">
-          {/* Multi-Image Gallery */}
+          {/* Multi-Image + Video Gallery */}
           <div className="space-y-3">
             <div className="aspect-square rounded-2xl bg-slate-100 overflow-hidden flex items-center justify-center">
-              {showImage ? (
+              {showVideo && product.video_url ? (
+                <video
+                  src={resolveAssetUrl(product.video_url)}
+                  controls
+                  autoPlay
+                  className="w-full h-full object-contain bg-black"
+                />
+              ) : showImage ? (
                 <img
                   src={resolveAssetUrl(activeImage)}
                   alt={product.name}
@@ -147,16 +170,17 @@ export default function ProductDetailPage() {
               )}
             </div>
 
-            {images.length > 1 && (
+            {(images.length > 1 || product.video_url) && (
               <div className="grid grid-cols-5 gap-2.5">
                 {images.map((img) => {
-                  const selected = activeImage === img.image_url;
+                  const selected = !showVideo && activeImage === img.image_url;
                   const isBroken = brokenThumbs[img.id];
                   return (
                     <button
                       key={img.id}
                       type="button"
                       onClick={() => {
+                        setShowVideo(false);
                         setActiveImage(img.image_url);
                         setImgError(Boolean(isBroken));
                       }}
@@ -181,6 +205,20 @@ export default function ProductDetailPage() {
                     </button>
                   );
                 })}
+                {product.video_url && (
+                  <button
+                    type="button"
+                    onClick={() => setShowVideo(true)}
+                    className={`aspect-square rounded-xl overflow-hidden border-2 bg-slate-900 text-white flex flex-col items-center justify-center gap-1 transition-all ${
+                      showVideo
+                        ? 'border-brand-600 ring-2 ring-brand-500/30'
+                        : 'border-slate-200 hover:border-brand-300'
+                    }`}
+                  >
+                    <Video className="w-5 h-5 text-gold-400" />
+                    <span className="text-[10px] font-bold">Video</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -318,6 +356,60 @@ export default function ProductDetailPage() {
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Buyer Reviews Section */}
+        <div className="mt-6 bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+              Ulasan Pembeli ({reviewSummary.total})
+            </h2>
+            {reviewSummary.total > 0 && (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
+                <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
+                <span>{reviewSummary.average_rating} / 5.0</span>
+              </div>
+            )}
+          </div>
+
+          {reviews.length === 0 ? (
+            <p className="text-sm text-slate-500 py-4 text-center">
+              Belum ada ulasan untuk produk ini.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {reviews.map((rev) => (
+                <div key={rev.id} className="pb-4 border-b border-slate-100 last:border-b-0 last:pb-0 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-bold text-slate-900">{rev.user_name || 'Pembeli'}</p>
+                      <div className="flex items-center gap-0.5 mt-0.5">
+                        {[1, 2, 3, 4, 5].map((s) => (
+                          <Star
+                            key={s}
+                            className={`w-3.5 h-3.5 ${
+                              s <= rev.rating ? 'fill-amber-400 text-amber-500' : 'text-slate-300'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <span className="text-[11px] text-slate-400">{formatDate(rev.created_at)}</span>
+                  </div>
+                  {rev.comment && (
+                    <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">{rev.comment}</p>
+                  )}
+                  {rev.photo_url && (
+                    <img
+                      src={resolveAssetUrl(rev.photo_url)}
+                      alt="Foto Ulasan"
+                      className="w-24 h-24 object-cover rounded-xl border border-slate-200"
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </BuyerLayout>

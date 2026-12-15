@@ -16,6 +16,7 @@ import {
   Image as ImageIcon,
   Settings,
   Users,
+  RotateCcw,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { LoadingSpinner } from './LoadingState';
@@ -39,7 +40,8 @@ const MENU_GROUPS = [
   {
     group: 'Transaksi & Pembayaran',
     items: [
-      { to: '/admin/pesanan', label: 'Pesanan', icon: ShoppingBag },
+      { to: '/admin/pesanan', label: 'Pesanan & Lacak', icon: ShoppingBag },
+      { to: '/admin/retur', label: 'Retur & Dana', icon: RotateCcw },
       { to: '/admin/member', label: 'Member Buah & Sayur', icon: Users },
       { to: '/admin/pembayaran', label: 'Rekening & QRIS', icon: CreditCard },
     ],
