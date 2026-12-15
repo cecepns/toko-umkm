@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Truck,
   Camera,
+  Printer,
 } from 'lucide-react';
 import { API_ENDPOINTS } from '@/utils/endpoints';
 import { requestGet, requestPost, getErrorMessage } from '@/utils/request';
@@ -32,6 +33,7 @@ import Pagination from '@/components/Pagination';
 import SafeImage from '@/components/SafeImage';
 import OrderBarcode from '@/components/OrderBarcode';
 import OrderTrackingStepper from '@/components/OrderTrackingStepper';
+import ShippingLabelModal from '@/components/ShippingLabelModal';
 import { LoadingSpinner, EmptyState } from '@/components/LoadingState';
 
 const STATUS_OPTIONS = [
@@ -59,6 +61,7 @@ export default function OrdersPage() {
   const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, totalPages: 1 });
 
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [labelOrder, setLabelOrder] = useState(null);
   const [uploading, setUploading] = useState(false);
 
   // Review Modal state
@@ -318,14 +321,24 @@ export default function OrdersPage() {
                         {formatRupiah(order.total_amount)}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedOrder(order)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-50 hover:bg-brand-100 text-brand-800 text-xs sm:text-sm font-bold transition-colors"
-                    >
-                      <Eye className="w-4 h-4" />
-                      Lacak &amp; Detail
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setLabelOrder(order)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold transition-colors"
+                      >
+                        <Printer className="w-4 h-4" />
+                        Cetak Resi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedOrder(order)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-50 hover:bg-brand-100 text-brand-800 text-xs sm:text-sm font-bold transition-colors"
+                      >
+                        <Eye className="w-4 h-4" />
+                        Lacak &amp; Detail
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -366,10 +379,20 @@ export default function OrdersPage() {
 
             {/* Barcode & Resi */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <OrderBarcode
-                value={selectedOrder.tracking_number || selectedOrder.order_code}
-                label="Barcode & Nomor Resi"
-              />
+              <div className="space-y-2">
+                <OrderBarcode
+                  value={selectedOrder.tracking_number || selectedOrder.order_code}
+                  label="Barcode & Nomor Resi"
+                />
+                <button
+                  type="button"
+                  onClick={() => setLabelOrder(selectedOrder)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Cetak Label / Resi Barcode
+                </button>
+              </div>
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
                 <div className="flex items-center gap-1.5 font-bold text-slate-800">
                   <Truck className="w-4 h-4 text-brand-700" />
@@ -643,6 +666,12 @@ export default function OrdersPage() {
           </form>
         )}
       </Modal>
+
+      <ShippingLabelModal
+        isOpen={Boolean(labelOrder)}
+        onClose={() => setLabelOrder(null)}
+        order={labelOrder}
+      />
     </BuyerLayout>
   );
 }

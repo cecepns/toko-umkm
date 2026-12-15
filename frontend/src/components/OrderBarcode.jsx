@@ -16,7 +16,7 @@ const CODE128_PATTERNS = [
   '114131','311141','411131','211412','211214','211232','2331112',
 ];
 
-function encodeCode128B(text) {
+export function buildCode128Bars(text) {
   const safe = String(text || 'UMKM').replace(/[^\x20-\x7E]/g, '-');
   const codes = [104]; // Start B
   let checksum = 104;
@@ -27,56 +27,76 @@ function encodeCode128B(text) {
   }
   codes.push(checksum % 103);
   codes.push(106); // Stop
-  return codes.map((c) => CODE128_PATTERNS[c] || '').join('');
-}
 
-export default function OrderBarcode({ value, label = 'Nomor Resi', compact = false }) {
-  if (!value) return null;
-  const pattern = encodeCode128B(value);
-
+  const pattern = codes.map((c) => CODE128_PATTERNS[c] || '').join('');
   const bars = [];
-  let x = 10; // quiet zone
+  let x = 10;
   for (let i = 0; i < pattern.length; i += 1) {
     const width = Number(pattern[i]);
-    const isBar = i % 2 === 0;
-    if (isBar) {
+    if (i % 2 === 0) {
       bars.push({ x, width });
     }
     x += width;
   }
-  const totalWidth = x + 10;
+  return { bars, totalWidth: x + 10 };
+}
+
+export function buildCode128SvgString(text, height = 56) {
+  const { bars, totalWidth } = buildCode128Bars(text);
+  const rects = bars
+    .map((b) => `<rect x="${b.x}" y="2" width="${b.width}" height="${height - 4}" fill="#000000"/>`)
+    .join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalWidth} ${height}" style="width:100%;height:${height}px;display:block;"><rect x="0" y="0" width="${totalWidth}" height="${height}" fill="#ffffff"/>${rects}</svg>`;
+}
+
+export default function OrderBarcode({
+  value,
+  label = 'Nomor Resi',
+  compact = false,
+  hideHeader = false,
+  className = '',
+}) {
+  if (!value) return null;
+  const { bars, totalWidth } = buildCode128Bars(value);
+  const svgHeight = compact ? 40 : 54;
 
   return (
-    <div className={`rounded-xl bg-white border border-slate-200 ${compact ? 'p-2.5' : 'p-3.5'} space-y-1.5`}>
-      <div className="flex items-center justify-between gap-2 text-[11px]">
-        <span className="font-semibold text-slate-500">{label}</span>
-        <button
-          type="button"
-          onClick={() => {
-            navigator.clipboard.writeText(value);
-            toast.success(`${label} disalin`);
-          }}
-          className="inline-flex items-center gap-1 text-brand-700 hover:text-brand-800 font-bold"
-        >
-          <Copy className="w-3 h-3" />
-          Salin
-        </button>
-      </div>
+    <div
+      className={`rounded-xl bg-white border border-slate-200 ${
+        compact ? 'p-2.5' : 'p-3.5'
+      } space-y-1.5 ${className}`}
+    >
+      {!hideHeader && (
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <span className="font-semibold text-slate-500">{label}</span>
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard.writeText(value);
+              toast.success(`${label} disalin`);
+            }}
+            className="inline-flex items-center gap-1 text-brand-700 hover:text-brand-800 font-bold"
+          >
+            <Copy className="w-3 h-3" />
+            Salin
+          </button>
+        </div>
+      )}
       <div className="flex flex-col items-center">
         <svg
-          viewBox={`0 0 ${totalWidth} ${compact ? 40 : 52}`}
+          viewBox={`0 0 ${totalWidth} ${svgHeight}`}
           className={`w-full ${compact ? 'max-w-[210px] h-10' : 'max-w-[280px] h-12'}`}
           role="img"
           aria-label={`Barcode ${value}`}
         >
-          <rect x="0" y="0" width={totalWidth} height={compact ? 40 : 52} fill="#ffffff" />
+          <rect x="0" y="0" width={totalWidth} height={svgHeight} fill="#ffffff" />
           {bars.map((b, idx) => (
             <rect
               key={idx}
               x={b.x}
-              y={3}
+              y={2}
               width={b.width}
-              height={compact ? 34 : 46}
+              height={svgHeight - 4}
               fill="#0f172a"
             />
           ))}

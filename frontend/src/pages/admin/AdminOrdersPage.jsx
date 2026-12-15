@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
-import { Search, Eye, Loader2, ScanLine, ArrowRight, Truck } from 'lucide-react';
+import { Search, Eye, Loader2, ScanLine, ArrowRight, Truck, Printer } from 'lucide-react';
 import { API_ENDPOINTS } from '@/utils/endpoints';
 import { requestGet, requestPatch, getErrorMessage } from '@/utils/request';
 import { resolveAssetUrl } from '@/utils/api';
@@ -17,6 +17,7 @@ import Modal from '@/components/Modal';
 import Pagination from '@/components/Pagination';
 import OrderBarcode from '@/components/OrderBarcode';
 import OrderTrackingStepper from '@/components/OrderTrackingStepper';
+import ShippingLabelModal from '@/components/ShippingLabelModal';
 import { LoadingSpinner, EmptyState } from '@/components/LoadingState';
 
 const STATUS_FILTER_OPTIONS = [
@@ -60,6 +61,7 @@ export default function AdminOrdersPage() {
 
   // Order Detail / Update state
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [labelOrder, setLabelOrder] = useState(null);
   const [nextStatus, setNextStatus] = useState('');
   const [trackingNumber, setTrackingNumber] = useState('');
   const [courierName, setCourierName] = useState('');
@@ -267,14 +269,25 @@ export default function AdminOrdersPage() {
                             </span>
                           </td>
                           <td className="py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => openDetail(ord)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-800 text-xs font-bold"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              Kelola
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setLabelOrder(ord)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                                title="Cetak Resi & Barcode"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                Cetak
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openDetail(ord)}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-800 text-xs font-bold"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                Kelola
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -337,10 +350,20 @@ export default function AdminOrdersPage() {
 
             {/* Barcode + Buyer Info */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <OrderBarcode
-                value={selectedOrder.tracking_number || selectedOrder.order_code}
-                label="Barcode & Nomor Resi Order"
-              />
+              <div className="space-y-2">
+                <OrderBarcode
+                  value={selectedOrder.tracking_number || selectedOrder.order_code}
+                  label="Barcode & Nomor Resi Order"
+                />
+                <button
+                  type="button"
+                  onClick={() => setLabelOrder(selectedOrder)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Cetak Label Pengiriman &amp; Barcode
+                </button>
+              </div>
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
                 <p className="text-slate-500">Penerima &amp; Alamat</p>
                 <p className="font-bold text-slate-900">
@@ -472,6 +495,12 @@ export default function AdminOrdersPage() {
           </div>
         )}
       </Modal>
+
+      <ShippingLabelModal
+        isOpen={Boolean(labelOrder)}
+        onClose={() => setLabelOrder(null)}
+        order={labelOrder}
+      />
     </AdminLayout>
   );
 }
