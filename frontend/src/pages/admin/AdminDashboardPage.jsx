@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import {
   Banknote,
   ShoppingBag,
@@ -9,16 +10,21 @@ import {
   GitBranch,
   ArrowRight,
   Users,
+  Copy,
+  Printer,
 } from 'lucide-react';
 import { API_ENDPOINTS } from '@/utils/endpoints';
 import { requestGet } from '@/utils/request';
 import { formatRupiah, formatDate, ORDER_STATUS_META } from '@/utils/format';
+import { formatOrderCopyText, copyTextToClipboard } from '@/utils/orderExport';
 import AdminLayout from '@/components/AdminLayout';
+import ShippingLabelModal from '@/components/ShippingLabelModal';
 import { LoadingSpinner } from '@/components/LoadingState';
 
 export default function AdminDashboardPage() {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [labelOrder, setLabelOrder] = useState(null);
 
   useEffect(() => {
     const loadStats = async () => {
@@ -155,7 +161,8 @@ export default function AdminDashboardPage() {
                     <th className="py-2.5 pr-4 font-semibold">Pembeli</th>
                     <th className="py-2.5 pr-4 font-semibold">Tanggal</th>
                     <th className="py-2.5 pr-4 font-semibold">Total</th>
-                    <th className="py-2.5 font-semibold">Status</th>
+                    <th className="py-2.5 pr-4 font-semibold">Status</th>
+                    <th className="py-2.5 text-right font-semibold">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -171,10 +178,33 @@ export default function AdminDashboardPage() {
                         <td className="py-3 pr-4 font-bold text-brand-800">
                           {formatRupiah(ord.total_amount)}
                         </td>
-                        <td className="py-3">
+                        <td className="py-3 pr-4">
                           <span className={`px-2 py-0.5 rounded-md text-xs font-bold border ${meta.color}`}>
                             {meta.label}
                           </span>
+                        </td>
+                        <td className="py-3 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await copyTextToClipboard(formatOrderCopyText(ord));
+                                toast.success(`Info order ${ord.order_code} disalin`);
+                              }}
+                              title="Salin data order (Nama, Produk, Resi)"
+                              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setLabelOrder(ord)}
+                              title="Cetak Resi"
+                              className="p-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-800"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -185,6 +215,12 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       )}
+
+      <ShippingLabelModal
+        isOpen={Boolean(labelOrder)}
+        onClose={() => setLabelOrder(null)}
+        order={labelOrder}
+      />
     </AdminLayout>
   );
 }

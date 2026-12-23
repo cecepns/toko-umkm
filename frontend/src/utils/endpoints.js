@@ -3,6 +3,8 @@ export const API_ENDPOINTS = {
     LOGIN: '/auth/login',
     REGISTER: '/auth/register',
     PROFILE: '/auth/profile',
+    FORGOT_PASSWORD: '/auth/forgot-password',
+    RESET_PASSWORD: '/auth/reset-password',
   },
   CATEGORIES: {
     LIST: '/categories',
@@ -45,6 +47,8 @@ export const API_ENDPOINTS = {
     DETAIL: (id) => `/orders/${id}`,
     PAYMENT_PROOF: (id) => `/orders/${id}/payment-proof`,
     UPDATE_STATUS: (id) => `/orders/${id}/status`,
+    DELETE: (id) => `/orders/${id}`,
+    BULK_DELETE: '/orders/bulk-delete',
   },
   REVIEWS: {
     CREATE: '/reviews',
@@ -65,6 +69,8 @@ export const API_ENDPOINTS = {
   },
   ADMIN: {
     STATS: '/admin/stats',
+    USERS: '/admin/users',
+    RESET_USER_PASSWORD: (id) => `/admin/users/${id}/reset-password`,
   },
   SETTINGS: {
     GET: '/settings',

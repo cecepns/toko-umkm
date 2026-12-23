@@ -5,6 +5,7 @@ const dotenv = require('dotenv');
 const multer = require('multer');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const nodemailer = require('nodemailer');
 const path = require('path');
 const fs = require('fs');
 
@@ -16,6 +17,67 @@ const UPLOAD_DIR = process.env.UPLOAD_DIR || 'uploads-ud-mahatani';
 const UPLOAD_PATH = path.join(__dirname, UPLOAD_DIR);
 const JWT_SECRET = process.env.JWT_SECRET || 'toko_umkm_secret_key';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
+const MAX_ORDERS_LIMIT = 100;
+
+const DEFAULT_EMAIL_CONFIG = {
+  host: process.env.SMTP_HOST || 'smtp.gmail.com',
+  port: Number(process.env.SMTP_PORT || 465),
+  secure: process.env.SMTP_SECURE !== undefined ? process.env.SMTP_SECURE === 'true' : true,
+  user: process.env.SMTP_USER || 'cecepns29@gmail.com',
+  pass: process.env.SMTP_PASS || 'bxxq nvgg pese negt',
+  senderName: process.env.SMTP_SENDER_NAME || 'LMS Bisnis',
+  senderEmail: process.env.SMTP_SENDER_EMAIL || 'sampurdi@gmail.com',
+};
+
+const createMailTransporter = () =>
+  nodemailer.createTransport({
+    host: DEFAULT_EMAIL_CONFIG.host,
+    port: DEFAULT_EMAIL_CONFIG.port,
+    secure: DEFAULT_EMAIL_CONFIG.secure,
+    auth: {
+      user: DEFAULT_EMAIL_CONFIG.user,
+      pass: String(DEFAULT_EMAIL_CONFIG.pass || '').replace(/\s+/g, ''),
+    },
+  });
+
+const maskEmailAddress = (email) => {
+  const str = String(email || '').trim();
+  const [local, domain] = str.split('@');
+  if (!local || !domain) return str;
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}${'*'.repeat(Math.max(3, local.length - visible.length))}@${domain}`;
+};
+
+const buildPhoneVariants = (raw) => {
+  const clean = String(raw || '').trim();
+  const digits = clean.replace(/\D/g, '');
+  const variants = new Set();
+  if (clean) variants.add(clean);
+  if (digits) {
+    variants.add(digits);
+    if (digits.startsWith('0')) {
+      variants.add(`62${digits.slice(1)}`);
+      variants.add(`+62${digits.slice(1)}`);
+    } else if (digits.startsWith('62')) {
+      variants.add(`0${digits.slice(2)}`);
+      variants.add(`+${digits}`);
+    }
+  }
+  return Array.from(variants);
+};
+
+const findUserByIdentifier = async (identifier) => {
+  const raw = String(identifier || '').trim();
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+  const phoneVariants = buildPhoneVariants(raw);
+  const placeholders = phoneVariants.map(() => '?').join(', ');
+  const sql = phoneVariants.length
+    ? `SELECT * FROM users WHERE LOWER(email) = ? OR phone IN (${placeholders}) LIMIT 1`
+    : 'SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1';
+  const [rows] = await pool.query(sql, [lower, ...phoneVariants]);
+  return rows[0] || null;
+};
 
 if (!fs.existsSync(UPLOAD_PATH)) {
   fs.mkdirSync(UPLOAD_PATH, { recursive: true });
@@ -245,21 +307,20 @@ app.post('/api/auth/register', async (req, res) => {
 
 app.post('/api/auth/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
-    if (!email || !password) {
-      return res.status(400).json({ success: false, message: 'Email dan password wajib diisi' });
+    const identifier = req.body.email || req.body.identifier;
+    const { password } = req.body;
+    if (!identifier || !password) {
+      return res.status(400).json({ success: false, message: 'Email / No. WhatsApp dan password wajib diisi' });
     }
 
-    const cleanEmail = String(email).trim().toLowerCase();
-    const [rows] = await pool.query('SELECT * FROM users WHERE email = ?', [cleanEmail]);
-    if (rows.length === 0) {
-      return res.status(401).json({ success: false, message: 'Email atau password salah' });
+    const userRow = await findUserByIdentifier(identifier);
+    if (!userRow) {
+      return res.status(401).json({ success: false, message: 'Email / No. WhatsApp atau password salah' });
     }
 
-    const userRow = rows[0];
     const valid = await bcrypt.compare(String(password), userRow.password_hash);
     if (!valid) {
-      return res.status(401).json({ success: false, message: 'Email atau password salah' });
+      return res.status(401).json({ success: false, message: 'Email / No. WhatsApp atau password salah' });
     }
 
     const user = {
@@ -275,6 +336,133 @@ app.post('/api/auth/login', async (req, res) => {
     res.json({ success: true, message: 'Login berhasil', data: { token, user } });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Gagal login', error: err.message });
+  }
+});
+
+app.post('/api/auth/forgot-password', async (req, res) => {
+  try {
+    const { identifier } = req.body;
+    if (!identifier || !String(identifier).trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Masukkan email atau nomor WhatsApp yang terdaftar',
+      });
+    }
+
+    const user = await findUserByIdentifier(identifier);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'Akun dengan email atau nomor WhatsApp tersebut tidak ditemukan',
+      });
+    }
+
+    const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+    await pool.query(
+      'UPDATE users SET reset_code = ?, reset_expires_at = DATE_ADD(NOW(), INTERVAL 15 MINUTE) WHERE id = ?',
+      [otpCode, user.id]
+    );
+
+    let emailSent = false;
+    let emailError = '';
+    const hasEmail = Boolean(user.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email));
+
+    if (hasEmail) {
+      try {
+        const transporter = createMailTransporter();
+        await transporter.sendMail({
+          from: `"${DEFAULT_EMAIL_CONFIG.senderName}" <${DEFAULT_EMAIL_CONFIG.senderEmail}>`,
+          replyTo: DEFAULT_EMAIL_CONFIG.senderEmail,
+          to: user.email,
+          subject: 'Kode Reset Password Akun TOKO UMKM',
+          html: `
+            <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;">
+              <h2 style="color:#00793a;margin:0 0 10px;">Reset Password TOKO UMKM</h2>
+              <p style="color:#334155;font-size:14px;">Halo <strong>${user.name}</strong>,</p>
+              <p style="color:#334155;font-size:14px;">Kami menerima permintaan reset password untuk akun Anda. Gunakan kode OTP berikut (berlaku 15 menit):</p>
+              <div style="background:#ecfdf3;border:1px solid #a7f3c9;padding:14px;text-align:center;border-radius:10px;margin:16px 0;">
+                <span style="font-size:28px;font-weight:800;letter-spacing:6px;color:#064e29;">${otpCode}</span>
+              </div>
+              <p style="color:#64748b;font-size:12px;">Jika Anda tidak meminta reset password, abaikan email ini atau hubungi Admin TOKO UMKM.</p>
+            </div>
+          `,
+        });
+        emailSent = true;
+      } catch (mailErr) {
+        emailError = mailErr.message;
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: emailSent
+        ? `Kode OTP reset password berhasil dikirim ke ${maskEmailAddress(user.email)}`
+        : 'Pengiriman email otomatis gagal atau email belum valid. Silakan hubungi Admin toko untuk reset password.',
+      data: {
+        emailSent,
+        maskedEmail: hasEmail ? maskEmailAddress(user.email) : null,
+        name: user.name,
+        ...(emailError ? { fallbackAdmin: true } : {}),
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: 'Gagal memproses lupa password',
+      error: err.message,
+    });
+  }
+});
+
+app.post('/api/auth/reset-password', async (req, res) => {
+  try {
+    const { identifier, code, new_password } = req.body;
+    if (!identifier || !code || !new_password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Email/No. WA, kode OTP, dan password baru wajib diisi',
+      });
+    }
+    if (String(new_password).length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password baru minimal 6 karakter',
+      });
+    }
+
+    const user = await findUserByIdentifier(identifier);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Akun tidak ditemukan' });
+    }
+
+    if (
+      !user.reset_code ||
+      String(user.reset_code).trim() !== String(code).trim() ||
+      !user.reset_expires_at ||
+      new Date(user.reset_expires_at).getTime() < Date.now()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Kode OTP tidak valid atau sudah kadaluarsa',
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(String(new_password), 10);
+    await pool.query(
+      'UPDATE users SET password_hash = ?, reset_code = NULL, reset_expires_at = NULL WHERE id = ?',
+      [passwordHash, user.id]
+    );
+
+    return res.json({
+      success: true,
+      message: 'Password berhasil direset. Silakan masuk dengan password baru.',
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: 'Gagal mereset password',
+      error: err.message,
+    });
   }
 });
 
@@ -1610,7 +1798,26 @@ app.post('/api/orders', authenticateToken, async (req, res) => {
       ]
     );
 
+    // Otomatis hapus order terlama jika total order melebihi MAX_ORDERS_LIMIT (100)
+    const [[orderTotalRow]] = await conn.query('SELECT COUNT(*) AS total FROM orders');
+    const excessCount = Number(orderTotalRow.total || 0) - MAX_ORDERS_LIMIT;
+    const prunedProofUrls = [];
+    if (excessCount > 0) {
+      const [oldestOrders] = await conn.query(
+        'SELECT id, payment_proof_url FROM orders ORDER BY created_at ASC, id ASC LIMIT ?',
+        [excessCount]
+      );
+      if (oldestOrders.length > 0) {
+        const oldestIds = oldestOrders.map((o) => o.id);
+        oldestOrders.forEach((o) => {
+          if (o.payment_proof_url) prunedProofUrls.push(o.payment_proof_url);
+        });
+        await conn.query('DELETE FROM orders WHERE id IN (?)', [oldestIds]);
+      }
+    }
+
     await conn.commit();
+    prunedProofUrls.forEach(removeUploadedFile);
 
     const [createdRows] = await pool.query('SELECT * FROM orders WHERE id = ?', [orderId]);
     const [enriched] = await attachOrdersDetails(createdRows);
@@ -1749,6 +1956,61 @@ app.patch('/api/orders/:id/status', authenticateToken, requireAdmin, async (req,
     res.json({ success: true, message: 'Status & pelacakan pesanan diperbarui', data: enriched });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Gagal memperbarui status pesanan', error: err.message });
+  }
+});
+
+app.delete('/api/orders/:id', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [rows] = await pool.query('SELECT id, payment_proof_url FROM orders WHERE id = ?', [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan' });
+    }
+    const proofUrl = rows[0].payment_proof_url;
+    await pool.query('DELETE FROM orders WHERE id = ?', [id]);
+    removeUploadedFile(proofUrl);
+    res.json({ success: true, message: 'Pesanan berhasil dihapus' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal menghapus pesanan', error: err.message });
+  }
+});
+
+app.post('/api/orders/bulk-delete', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { ids, delete_all } = req.body || {};
+
+    let rowsToDelete = [];
+    if (delete_all) {
+      const [rows] = await pool.query('SELECT id, payment_proof_url FROM orders');
+      rowsToDelete = rows;
+      if (rowsToDelete.length > 0) {
+        await pool.query('DELETE FROM orders');
+      }
+    } else if (Array.isArray(ids) && ids.length > 0) {
+      const cleanIds = ids.map((n) => parseInt(n, 10)).filter((n) => !Number.isNaN(n) && n > 0);
+      if (cleanIds.length === 0) {
+        return res.status(400).json({ success: false, message: 'Pilih minimal 1 pesanan yang valid' });
+      }
+      const [rows] = await pool.query(
+        'SELECT id, payment_proof_url FROM orders WHERE id IN (?)',
+        [cleanIds]
+      );
+      rowsToDelete = rows;
+      if (rowsToDelete.length > 0) {
+        await pool.query('DELETE FROM orders WHERE id IN (?)', [cleanIds]);
+      }
+    } else {
+      return res.status(400).json({ success: false, message: 'Tentukan pesanan yang akan dihapus' });
+    }
+
+    rowsToDelete.forEach((r) => removeUploadedFile(r.payment_proof_url));
+    res.json({
+      success: true,
+      message: `${rowsToDelete.length} pesanan berhasil dihapus`,
+      data: { deletedCount: rowsToDelete.length },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal menghapus pesanan', error: err.message });
   }
 });
 
@@ -1994,10 +2256,10 @@ app.get('/api/admin/stats', authenticateToken, requireAdmin, async (_req, res) =
     const [[pendingReturnCount]] = await pool.query(
       "SELECT COUNT(*) AS total FROM order_returns WHERE status = 'pending'"
     );
-    const [recentOrders] = await pool.query(
-      `SELECT o.id, o.order_code, o.tracking_number, o.recipient_name, o.total_amount, o.status, o.created_at
-       FROM orders o ORDER BY o.created_at DESC LIMIT 5`
+    const [recentOrdersRaw] = await pool.query(
+      'SELECT o.* FROM orders o ORDER BY o.created_at DESC LIMIT 5'
     );
+    const recentOrders = await attachOrdersDetails(recentOrdersRaw);
 
     res.json({
       success: true,
@@ -2011,11 +2273,143 @@ app.get('/api/admin/stats', authenticateToken, requireAdmin, async (_req, res) =
         total_memberships: memberCount.total,
         pending_memberships: pendingMemberCount.total,
         pending_returns: pendingReturnCount.total,
-        recent_orders: recentOrders.map((o) => ({ ...o, total_amount: Number(o.total_amount) })),
+        recent_orders: recentOrders,
       },
     });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Gagal memuat statistik', error: err.message });
+  }
+});
+
+// ==========================================================
+// Admin Customer Database & Password Reset Routes
+// ==========================================================
+app.get('/api/admin/users', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { page, limit, offset } = parsePagination(req.query);
+    const search = req.query.search ? String(req.query.search).trim() : '';
+    const memberFilter = req.query.member_status ? String(req.query.member_status).trim() : '';
+    const roleFilter = req.query.role ? String(req.query.role).trim() : 'buyer';
+
+    const baseJoinSql = `
+      FROM users u
+      LEFT JOIN (
+        SELECT m1.*
+        FROM memberships m1
+        INNER JOIN (
+          SELECT user_id, MAX(id) AS max_id
+          FROM memberships
+          WHERE user_id IS NOT NULL
+          GROUP BY user_id
+        ) lm ON lm.max_id = m1.id
+      ) m ON m.user_id = u.id
+      LEFT JOIN (
+        SELECT user_id, COUNT(*) AS orders_count
+        FROM orders
+        GROUP BY user_id
+      ) oc ON oc.user_id = u.id
+    `;
+
+    const where = [];
+    const params = [];
+
+    if (roleFilter && roleFilter !== 'all') {
+      where.push('u.role = ?');
+      params.push(roleFilter);
+    }
+
+    if (search) {
+      where.push('(u.name LIKE ? OR u.email LIKE ? OR u.phone LIKE ? OR u.address LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+    }
+
+    const activeCond = "(m.status = 'active' AND (m.expires_at IS NULL OR m.expires_at > NOW()))";
+    if (memberFilter === 'member') {
+      where.push(activeCond);
+    } else if (memberFilter === 'non_member') {
+      where.push(`NOT ${activeCond}`);
+    }
+
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const [[countRow]] = await pool.query(`SELECT COUNT(*) AS total ${baseJoinSql} ${whereSql}`, params);
+
+    const [[summaryRow]] = await pool.query(
+      `SELECT
+         COUNT(*) AS total_buyers,
+         SUM(CASE WHEN ${activeCond} THEN 1 ELSE 0 END) AS active_members,
+         SUM(CASE WHEN NOT ${activeCond} THEN 1 ELSE 0 END) AS non_members
+       ${baseJoinSql}
+       WHERE u.role = 'buyer'`
+    );
+
+    const [rows] = await pool.query(
+      `SELECT
+         u.id, u.name, u.email, u.phone, u.role, u.address, u.created_at,
+         m.status AS membership_raw_status,
+         m.member_code,
+         m.ktp_name,
+         m.nik,
+         m.expires_at AS membership_expires_at,
+         CASE WHEN ${activeCond} THEN 1 ELSE 0 END AS is_active_member,
+         COALESCE(oc.orders_count, 0) AS orders_count
+       ${baseJoinSql}
+       ${whereSql}
+       ORDER BY u.created_at DESC, u.id DESC
+       LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+
+    res.json({
+      success: true,
+      data: rows.map((r) => ({
+        ...r,
+        is_active_member: Boolean(r.is_active_member),
+        orders_count: Number(r.orders_count || 0),
+      })),
+      summary: {
+        total_buyers: Number(summaryRow?.total_buyers || 0),
+        active_members: Number(summaryRow?.active_members || 0),
+        non_members: Number(summaryRow?.non_members || 0),
+      },
+      pagination: buildPaginationResponse(page, limit, countRow.total),
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat data pelanggan', error: err.message });
+  }
+});
+
+app.post('/api/admin/users/:id/reset-password', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { new_password } = req.body || {};
+    if (!new_password || String(new_password).length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password baru minimal 6 karakter',
+      });
+    }
+
+    const [rows] = await pool.query(
+      'SELECT id, name, email, phone, role FROM users WHERE id = ?',
+      [id]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Akun pelanggan tidak ditemukan' });
+    }
+
+    const passwordHash = await bcrypt.hash(String(new_password), 10);
+    await pool.query(
+      'UPDATE users SET password_hash = ?, reset_code = NULL, reset_expires_at = NULL WHERE id = ?',
+      [passwordHash, id]
+    );
+
+    res.json({
+      success: true,
+      message: `Password untuk ${rows[0].name} berhasil direset`,
+      data: rows[0],
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal mereset password akun', error: err.message });
   }
 });
 
@@ -2470,6 +2864,9 @@ app.put('/api/settings', authenticateToken, requireAdmin, async (req, res) => {
     const {
       store_name,
       tagline,
+      hero_badge,
+      hero_title,
+      hero_subtitle,
       address,
       phone,
       default_shipping_cost,
@@ -2486,13 +2883,16 @@ app.put('/api/settings', authenticateToken, requireAdmin, async (req, res) => {
 
     await pool.query(
       `UPDATE store_settings
-       SET store_name = ?, tagline = ?, address = ?, phone = ?,
+       SET store_name = ?, tagline = ?, hero_badge = ?, hero_title = ?, hero_subtitle = ?, address = ?, phone = ?,
            default_shipping_cost = ?, free_shipping_min = ?, gercep_fresh_min = ?, cod_admin_fee = ?,
            instagram_url = ?, tiktok_url = ?, facebook_url = ?
        WHERE id = 1`,
       [
         String(store_name).trim(),
         tagline ? String(tagline).trim() : null,
+        hero_badge !== undefined ? (String(hero_badge).trim() || null) : null,
+        hero_title !== undefined ? (String(hero_title).trim() || null) : null,
+        hero_subtitle !== undefined ? (String(hero_subtitle).trim() || null) : null,
         address ? String(address).trim() : null,
         phone ? String(phone).trim() : null,
         default_shipping_cost !== undefined ? Math.max(0, Number(default_shipping_cost)) : 15000,

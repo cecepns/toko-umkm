@@ -25,6 +25,7 @@ import AdminOrdersPage from '@/pages/admin/AdminOrdersPage';
 import AdminBannersPage from '@/pages/admin/AdminBannersPage';
 import AdminSettingsPage from '@/pages/admin/AdminSettingsPage';
 import AdminMembershipsPage from '@/pages/admin/AdminMembershipsPage';
+import AdminCustomersPage from '@/pages/admin/AdminCustomersPage';
 import AdminReturnsPage from '@/pages/admin/AdminReturnsPage';
 
 export default function App() {
@@ -67,6 +68,7 @@ export default function App() {
             <Route path="/admin/pesanan" element={<AdminOrdersPage />} />
             <Route path="/admin/retur" element={<AdminReturnsPage />} />
             <Route path="/admin/member" element={<AdminMembershipsPage />} />
+            <Route path="/admin/pelanggan" element={<AdminCustomersPage />} />
             <Route path="/admin/banner" element={<AdminBannersPage />} />
             <Route path="/admin/pengaturan" element={<AdminSettingsPage />} />
 

@@ -16,6 +16,7 @@ import {
   Image as ImageIcon,
   Settings,
   Users,
+  UserCheck,
   RotateCcw,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
@@ -43,6 +44,7 @@ const MENU_GROUPS = [
       { to: '/admin/pesanan', label: 'Pesanan & Lacak', icon: ShoppingBag },
       { to: '/admin/retur', label: 'Retur & Dana', icon: RotateCcw },
       { to: '/admin/member', label: 'Member Buah & Sayur', icon: Users },
+      { to: '/admin/pelanggan', label: 'Database Pelanggan', icon: UserCheck },
       { to: '/admin/pembayaran', label: 'Rekening & QRIS', icon: CreditCard },
     ],
   },

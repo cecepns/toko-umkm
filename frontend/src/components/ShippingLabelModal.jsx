@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Printer } from 'lucide-react';
 import { API_ENDPOINTS } from '@/utils/endpoints';
 import { requestGet } from '@/utils/request';
-import { formatRupiah, formatDate, SHIPPING_METHOD_META } from '@/utils/format';
+import { formatRupiah, formatDate, getBuyerShippingLabel } from '@/utils/format';
 import Modal from '@/components/Modal';
 import OrderBarcode, { buildCode128SvgString } from '@/components/OrderBarcode';
 
@@ -20,9 +20,108 @@ const escapeHtml = (str) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-export default function ShippingLabelModal({ isOpen, onClose, order }) {
+const buildSingleLabelHtml = (order, store, paperSize, isLast) => {
+  const resiCode = order.tracking_number || order.order_code;
+  const orderCode = order.order_code;
+  const isCod = order.shipping_method === 'cod';
+  const codCollectAmount = isCod ? Number(order.total_amount || 0) : 0;
+  const shipLabel = order.courier_name || getBuyerShippingLabel(order);
+
+  const topBarcodeSvg = buildCode128SvgString(resiCode, 68);
+  const secondBarcodeSvg = buildCode128SvgString(orderCode, 48);
+
+  const itemRowsHtml = (order.items || [])
+    .map(
+      (it, idx) => `
+        <tr>
+          <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:center;">${idx + 1}</td>
+          <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;font-weight:600;">${escapeHtml(it.product_name)}</td>
+          <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:center;">${escapeHtml(it.unit || 'Pcs')}</td>
+          <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:center;font-weight:700;">${Number(it.quantity || 1)}</td>
+        </tr>
+      `
+    )
+    .join('');
+
+  return `
+    <div class="label-page" style="${isLast ? '' : 'page-break-after: always;'}">
+      <div class="label-box">
+        <div class="header">
+          <div class="brand">
+            <img src="${window.location.origin}/logo.png" alt="Logo" />
+            <div>
+              <div class="brand-title">${escapeHtml(store.store_name)}</div>
+              <div style="font-size:10px;color:#475569;">Label Pengiriman Resmi</div>
+            </div>
+          </div>
+          <div class="courier-badge">${escapeHtml(shipLabel)}</div>
+        </div>
+
+        <div class="top-barcode-wrap">
+          <div class="resi-title">No. Resi: ${escapeHtml(resiCode)}</div>
+          ${topBarcodeSvg}
+        </div>
+
+        <div class="parties">
+          <div class="party-col">
+            <div class="party-label">Penerima</div>
+            <div class="party-name">${escapeHtml(order.recipient_name)}</div>
+            <div style="font-weight:700;">${escapeHtml(order.recipient_phone)}</div>
+            <div style="margin-top:3px;">${escapeHtml(order.shipping_address)}</div>
+          </div>
+          <div class="party-col">
+            <div class="party-label">Pengirim</div>
+            <div class="party-name">${escapeHtml(store.store_name)}</div>
+            <div style="font-weight:700;">${escapeHtml(store.phone || '-')}</div>
+            <div style="margin-top:3px;">${escapeHtml(store.address || '')}</div>
+          </div>
+        </div>
+
+        <div class="meta-row">
+          <div class="meta-left">
+            <div><strong>Tanggal:</strong> ${escapeHtml(formatDate(order.created_at))}</div>
+            <div><strong>Ongkir:</strong> ${order.shipping_cost === 0 ? 'Gratis' : escapeHtml(formatRupiah(order.shipping_cost))}</div>
+            <div class="cod-box">COD: ${escapeHtml(formatRupiah(codCollectAmount))}</div>
+          </div>
+          <div class="meta-right">
+            ${secondBarcodeSvg}
+            <div style="font-size:10.5px;font-weight:800;font-family:monospace;margin-top:2px;">No. Pesanan: ${escapeHtml(orderCode)}</div>
+          </div>
+        </div>
+
+        <table class="items-table">
+          <thead>
+            <tr>
+              <th style="width:28px;text-align:center;">#</th>
+              <th>Nama Produk</th>
+              <th style="width:72px;text-align:center;">Satuan</th>
+              <th style="width:40px;text-align:center;">Qty</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${itemRowsHtml}
+          </tbody>
+        </table>
+
+        ${
+          order.notes
+            ? `<div class="notes"><strong>Catatan Pembeli:</strong> ${escapeHtml(order.notes)}</div>`
+            : ''
+        }
+      </div>
+    </div>
+  `;
+};
+
+export default function ShippingLabelModal({ isOpen, onClose, order, orders }) {
   const [store, setStore] = useState(DEFAULT_STORE);
-  const [paperSize, setPaperSize] = useState('A6'); // 'A6' (100x150mm) | 'A4'
+  const [paperSize, setPaperSize] = useState('A6'); // 'A6' (105x148mm) | 'A4'
+
+  const labelOrders = useMemo(() => {
+    if (Array.isArray(orders) && orders.length > 0) return orders;
+    if (order) return [order];
+    return [];
+  }, [order, orders]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -33,36 +132,25 @@ export default function ShippingLabelModal({ isOpen, onClose, order }) {
       .catch(() => {});
   }, [isOpen]);
 
-  if (!order) return null;
+  if (labelOrders.length === 0) return null;
 
-  const resiCode = order.tracking_number || order.order_code;
-  const orderCode = order.order_code;
-  const isCod = order.shipping_method === 'cod';
-  const codCollectAmount = isCod ? Number(order.total_amount || 0) : 0;
-  const shipLabel =
-    order.courier_name ||
-    SHIPPING_METHOD_META[order.shipping_method] ||
-    'Pengiriman TOKO UMKM';
+  const isBatch = labelOrders.length > 1;
+  const previewOrder = labelOrders[0];
+  const resiCode = previewOrder.tracking_number || previewOrder.order_code;
+  const orderCode = previewOrder.order_code;
+  const isCod = previewOrder.shipping_method === 'cod';
+  const codCollectAmount = isCod ? Number(previewOrder.total_amount || 0) : 0;
+  const shipLabel = previewOrder.courier_name || getBuyerShippingLabel(previewOrder);
 
   const handlePrint = () => {
-    const win = window.open('', '_blank', 'width=820,height=920');
+    const win = window.open('', '_blank', 'width=860,height=920');
     if (!win) return;
 
-    const topBarcodeSvg = buildCode128SvgString(resiCode, 68);
-    const secondBarcodeSvg = buildCode128SvgString(orderCode, 48);
-
-    const itemRowsHtml = (order.items || [])
-      .map(
-        (it, idx) => `
-          <tr>
-            <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:center;">${idx + 1}</td>
-            <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;font-weight:600;">${escapeHtml(it.product_name)}</td>
-            <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:center;">${escapeHtml(it.unit || 'Pcs')}</td>
-            <td style="padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:center;font-weight:700;">${Number(it.quantity || 1)}</td>
-          </tr>
-        `
+    const pagesHtml = labelOrders
+      .map((ord, idx) =>
+        buildSingleLabelHtml(ord, store, paperSize, idx === labelOrders.length - 1)
       )
-      .join('');
+      .join('\n');
 
     const pageCss =
       paperSize === 'A6'
@@ -73,15 +161,16 @@ export default function ShippingLabelModal({ isOpen, onClose, order }) {
 <html lang="id">
 <head>
   <meta charset="utf-8" />
-  <title>Resi ${escapeHtml(resiCode)} - ${escapeHtml(store.store_name)}</title>
+  <title>${isBatch ? `Cetak ${labelOrders.length} Resi` : `Resi ${escapeHtml(resiCode)}`} - ${escapeHtml(store.store_name)}</title>
   <style>
     ${pageCss}
     * { box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; color: #0f172a; }
     body { margin: 0; padding: ${paperSize === 'A6' ? '0' : '8px'}; background: #fff; }
+    .label-page { width: 100%; }
     .label-box {
       border: 2px solid #0f172a;
       width: ${paperSize === 'A6' ? '100%' : '148mm'};
-      margin: 0 auto;
+      margin: 0 auto 12px;
       background: #fff;
     }
     .header {
@@ -148,73 +237,10 @@ export default function ShippingLabelModal({ isOpen, onClose, order }) {
   </style>
 </head>
 <body>
-  <div class="label-box">
-    <div class="header">
-      <div class="brand">
-        <img src="${window.location.origin}/logo.png" alt="Logo" />
-        <div>
-          <div class="brand-title">${escapeHtml(store.store_name)}</div>
-          <div style="font-size:10px;color:#475569;">Label Pengiriman Resmi</div>
-        </div>
-      </div>
-      <div class="courier-badge">${escapeHtml(shipLabel)}</div>
-    </div>
-
-    <div class="top-barcode-wrap">
-      <div class="resi-title">No. Resi: ${escapeHtml(resiCode)}</div>
-      ${topBarcodeSvg}
-    </div>
-
-    <div class="parties">
-      <div class="party-col">
-        <div class="party-label">Penerima</div>
-        <div class="party-name">${escapeHtml(order.recipient_name)}</div>
-        <div style="font-weight:700;">${escapeHtml(order.recipient_phone)}</div>
-        <div style="margin-top:3px;">${escapeHtml(order.shipping_address)}</div>
-      </div>
-      <div class="party-col">
-        <div class="party-label">Pengirim</div>
-        <div class="party-name">${escapeHtml(store.store_name)}</div>
-        <div style="font-weight:700;">${escapeHtml(store.phone || '-')}</div>
-        <div style="margin-top:3px;">${escapeHtml(store.address || '')}</div>
-      </div>
-    </div>
-
-    <div class="meta-row">
-      <div class="meta-left">
-        <div><strong>Tanggal:</strong> ${escapeHtml(formatDate(order.created_at))}</div>
-        <div><strong>Ongkir:</strong> ${order.shipping_cost === 0 ? 'Gratis' : escapeHtml(formatRupiah(order.shipping_cost))}</div>
-        <div class="cod-box">COD: ${escapeHtml(formatRupiah(codCollectAmount))}</div>
-      </div>
-      <div class="meta-right">
-        ${secondBarcodeSvg}
-        <div style="font-size:10.5px;font-weight:800;font-family:monospace;margin-top:2px;">No. Pesanan: ${escapeHtml(orderCode)}</div>
-      </div>
-    </div>
-
-    <table class="items-table">
-      <thead>
-        <tr>
-          <th style="width:28px;text-align:center;">#</th>
-          <th>Nama Produk</th>
-          <th style="width:72px;text-align:center;">Satuan</th>
-          <th style="width:40px;text-align:center;">Qty</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${itemRowsHtml}
-      </tbody>
-    </table>
-
-    ${
-      order.notes
-        ? `<div class="notes"><strong>Catatan Pembeli:</strong> ${escapeHtml(order.notes)}</div>`
-        : ''
-    }
-  </div>
+  ${pagesHtml}
   <script>
     window.onload = function() {
-      setTimeout(function() { window.print(); }, 250);
+      setTimeout(function() { window.print(); }, 300);
     };
   </script>
 </body>
@@ -226,11 +252,14 @@ export default function ShippingLabelModal({ isOpen, onClose, order }) {
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`Cetak Resi & Barcode • ${orderCode}`}
+      title={
+        isBatch
+          ? `Cetak Massal Resi & Barcode (${labelOrders.length} Pesanan)`
+          : `Cetak Resi & Barcode • ${orderCode}`
+      }
       maxWidth="max-w-xl"
     >
       <div className="space-y-4">
-        {/* Paper size & Print action */}
         <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
           <div className="flex items-center gap-2 text-xs">
             <span className="font-bold text-slate-700">Ukuran Kertas:</span>
@@ -264,11 +293,18 @@ export default function ShippingLabelModal({ isOpen, onClose, order }) {
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs sm:text-sm font-bold shadow-xs"
           >
             <Printer className="w-4 h-4" />
-            Cetak / Print Resi
+            {isBatch ? `Cetak Semua (${labelOrders.length} Resi)` : 'Cetak / Print Resi'}
           </button>
         </div>
 
-        {/* Live Label Preview matching uploaded reference */}
+        {isBatch && (
+          <div className="p-3 rounded-xl bg-brand-50 border border-brand-200 text-xs text-brand-900">
+            Siap mencetak <strong>{labelOrders.length} label resi berbarcode</strong> sekaligus (1 resi
+            per halaman). Preview di bawah menampilkan label pertama ({previewOrder.order_code}).
+          </div>
+        )}
+
+        {/* Live Label Preview */}
         <div className="border-2 border-slate-900 rounded-lg bg-white overflow-hidden text-xs">
           <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b-2 border-dotted border-slate-400">
             <div className="flex items-center gap-2">
@@ -291,9 +327,9 @@ export default function ShippingLabelModal({ isOpen, onClose, order }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 border-b-2 border-dotted border-slate-400">
             <div className="p-3 sm:border-r border-b sm:border-b-0 border-dashed border-slate-300 space-y-0.5">
               <p className="text-[10px] font-bold uppercase text-slate-500">Penerima</p>
-              <p className="font-extrabold text-slate-900">{order.recipient_name}</p>
-              <p className="font-bold text-slate-800">{order.recipient_phone}</p>
-              <p className="text-slate-700 leading-snug">{order.shipping_address}</p>
+              <p className="font-extrabold text-slate-900">{previewOrder.recipient_name}</p>
+              <p className="font-bold text-slate-800">{previewOrder.recipient_phone}</p>
+              <p className="text-slate-700 leading-snug">{previewOrder.shipping_address}</p>
             </div>
             <div className="p-3 space-y-0.5">
               <p className="text-[10px] font-bold uppercase text-slate-500">Pengirim</p>
@@ -306,11 +342,13 @@ export default function ShippingLabelModal({ isOpen, onClose, order }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 border-b-2 border-slate-900 items-center">
             <div className="p-3 sm:border-r border-b sm:border-b-0 border-dashed border-slate-300 space-y-1">
               <p>
-                <strong>Tanggal:</strong> {formatDate(order.created_at)}
+                <strong>Tanggal:</strong> {formatDate(previewOrder.created_at)}
               </p>
               <p>
                 <strong>Ongkir:</strong>{' '}
-                {order.shipping_cost === 0 ? 'Gratis' : formatRupiah(order.shipping_cost)}
+                {previewOrder.shipping_cost === 0
+                  ? 'Gratis'
+                  : formatRupiah(previewOrder.shipping_cost)}
               </p>
               <p className="text-sm font-extrabold text-slate-900">
                 COD: {formatRupiah(codCollectAmount)}
@@ -335,7 +373,7 @@ export default function ShippingLabelModal({ isOpen, onClose, order }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {(order.items || []).map((it, idx) => (
+                {(previewOrder.items || []).map((it, idx) => (
                   <tr key={it.id || idx}>
                     <td className="py-1.5 px-2.5 text-center">{idx + 1}</td>
                     <td className="py-1.5 px-2.5 font-semibold text-slate-800">{it.product_name}</td>
@@ -347,9 +385,9 @@ export default function ShippingLabelModal({ isOpen, onClose, order }) {
             </table>
           </div>
 
-          {order.notes && (
+          {previewOrder.notes && (
             <div className="px-3 py-2 bg-slate-50 border-t border-dashed border-slate-300 text-[11px]">
-              <strong>Catatan:</strong> {order.notes}
+              <strong>Catatan:</strong> {previewOrder.notes}
             </div>
           )}
         </div>

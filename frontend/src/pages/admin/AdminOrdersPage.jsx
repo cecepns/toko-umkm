@@ -1,8 +1,21 @@
 import { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
-import { Search, Eye, Loader2, ScanLine, ArrowRight, Truck, Printer } from 'lucide-react';
+import {
+  Search,
+  Eye,
+  Loader2,
+  ScanLine,
+  ArrowRight,
+  Truck,
+  Printer,
+  Copy,
+  Trash2,
+  FileText,
+  CheckSquare,
+  Square,
+} from 'lucide-react';
 import { API_ENDPOINTS } from '@/utils/endpoints';
-import { requestGet, requestPatch, getErrorMessage } from '@/utils/request';
+import { requestGet, requestPatch, requestPost, requestDelete, getErrorMessage } from '@/utils/request';
 import { resolveAssetUrl } from '@/utils/api';
 import {
   formatRupiah,
@@ -10,6 +23,12 @@ import {
   ORDER_STATUS_META,
   SHIPPING_METHOD_META,
 } from '@/utils/format';
+import {
+  formatOrderCopyText,
+  formatBulkOrdersCopyText,
+  copyTextToClipboard,
+  printOrdersListPdf,
+} from '@/utils/orderExport';
 import { useDebounce } from '@/hooks/useDebounce';
 import AdminLayout from '@/components/AdminLayout';
 import AppSelect from '@/components/AppSelect';
@@ -61,7 +80,10 @@ export default function AdminOrdersPage() {
 
   // Order Detail / Update state
   const [selectedOrder, setSelectedOrder] = useState(null);
-  const [labelOrder, setLabelOrder] = useState(null);
+  const [labelOrders, setLabelOrders] = useState([]);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [deleteConfirm, setDeleteConfirm] = useState(null); // { mode: 'single'|'selected'|'all', order?: obj }
+  const [deleting, setDeleting] = useState(false);
   const [nextStatus, setNextStatus] = useState('');
   const [trackingNumber, setTrackingNumber] = useState('');
   const [courierName, setCourierName] = useState('');
@@ -80,6 +102,7 @@ export default function AdminOrdersPage() {
         status: statusFilter || undefined,
       });
       setOrders(res.data || []);
+      setSelectedIds([]);
       setPagination(res.pagination || { page: 1, limit, total: 0, totalPages: 1 });
     } catch (err) {
       toast.error(getErrorMessage(err));
@@ -149,6 +172,76 @@ export default function AdminOrdersPage() {
   };
 
   const quickNext = selectedOrder ? NEXT_STEP_MAP[selectedOrder.status] : null;
+  const allVisibleSelected = orders.length > 0 && orders.every((o) => selectedIds.includes(o.id));
+  const selectedOrdersList = orders.filter((o) => selectedIds.includes(o.id));
+
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(orders.map((o) => o.id));
+    }
+  };
+
+  const toggleSelectOne = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleCopySingle = async (ord) => {
+    await copyTextToClipboard(formatOrderCopyText(ord));
+    toast.success(`Data ${ord.order_code} disalin (siap ditempel ke PDF/Dokumen)`);
+  };
+
+  const handleCopySelected = async () => {
+    const target = selectedOrdersList.length > 0 ? selectedOrdersList : orders;
+    if (target.length === 0) return;
+    await copyTextToClipboard(formatBulkOrdersCopyText(target));
+    toast.success(`${target.length} pesanan disalin (Nama Pembeli, Produk & Resi)`);
+  };
+
+  const handleExportPdfList = () => {
+    const target = selectedOrdersList.length > 0 ? selectedOrdersList : orders;
+    if (target.length === 0) return;
+    const opened = printOrdersListPdf(target);
+    if (!opened) {
+      toast.error('Pop-up diblokir browser. Izinkan pop-up untuk mencetak PDF.');
+    }
+  };
+
+  const handlePrintBatchLabels = () => {
+    const target = selectedOrdersList.length > 0 ? selectedOrdersList : orders;
+    if (target.length === 0) return;
+    setLabelOrders(target);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteConfirm) return;
+    setDeleting(true);
+    try {
+      if (deleteConfirm.mode === 'single' && deleteConfirm.order) {
+        await requestDelete(API_ENDPOINTS.ORDERS.DELETE(deleteConfirm.order.id));
+        toast.success(`Pesanan ${deleteConfirm.order.order_code} dihapus`);
+      } else if (deleteConfirm.mode === 'selected') {
+        const res = await requestPost(API_ENDPOINTS.ORDERS.BULK_DELETE, {
+          ids: selectedIds,
+        });
+        toast.success(res.message || 'Pesanan terpilih dihapus');
+      } else if (deleteConfirm.mode === 'all') {
+        const res = await requestPost(API_ENDPOINTS.ORDERS.BULK_DELETE, {
+          delete_all: true,
+        });
+        toast.success(res.message || 'Semua pesanan berhasil dihapus');
+      }
+      setDeleteConfirm(null);
+      fetchOrders();
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <AdminLayout title="Kelola Pesanan & Pelacakan">
@@ -217,7 +310,88 @@ export default function AdminOrdersPage() {
           />
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5">
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-4">
+          {/* Batch Toolbar: Copy, PDF List, Cetak All Resi, Hapus & Info Kapasitas 100 */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-100">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleSelectAll}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700"
+              >
+                {allVisibleSelected ? (
+                  <CheckSquare className="w-4 h-4 text-brand-700" />
+                ) : (
+                  <Square className="w-4 h-4 text-slate-400" />
+                )}
+                {allVisibleSelected ? 'Batal Pilih' : 'Pilih Semua'}
+                {selectedIds.length > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-brand-100 text-brand-800 text-[10px]">
+                    {selectedIds.length}
+                  </span>
+                )}
+              </button>
+
+              <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600">
+                Total Order: <strong>{pagination.total}</strong> / 100 (Otomatis hapus terlama &gt; 100)
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={orders.length === 0}
+                onClick={handleCopySelected}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-800 text-xs font-bold"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                {selectedIds.length > 0 ? `Salin (${selectedIds.length})` : 'Salin Semua'}
+              </button>
+
+              <button
+                type="button"
+                disabled={orders.length === 0}
+                onClick={handleExportPdfList}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-800 text-xs font-bold"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                {selectedIds.length > 0 ? `PDF List (${selectedIds.length})` : 'PDF List Order'}
+              </button>
+
+              <button
+                type="button"
+                disabled={orders.length === 0}
+                onClick={handlePrintBatchLabels}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-700 hover:bg-brand-800 disabled:opacity-50 text-white text-xs font-bold"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                {selectedIds.length > 0 ? `Cetak Resi (${selectedIds.length})` : 'Cetak Semua Resi'}
+              </button>
+
+              {selectedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirm({ mode: 'selected' })}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Hapus ({selectedIds.length})
+                </button>
+              )}
+
+              {pagination.total > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirm({ mode: 'all' })}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Hapus Semua
+                </button>
+              )}
+            </div>
+          </div>
+
           {loading ? (
             <LoadingSpinner text="Memuat pesanan..." />
           ) : orders.length === 0 ? (
@@ -228,6 +402,15 @@ export default function AdminOrdersPage() {
                 <table className="w-full text-sm text-left">
                   <thead>
                     <tr className="border-b border-slate-100 text-xs text-slate-500">
+                      <th className="py-3 pr-3 w-8">
+                        <input
+                          type="checkbox"
+                          checked={allVisibleSelected}
+                          onChange={toggleSelectAll}
+                          aria-label="Pilih semua pesanan"
+                          className="w-4 h-4 rounded border-slate-300 text-brand-700 focus:ring-brand-600"
+                        />
+                      </th>
                       <th className="py-3 pr-4 font-semibold">Kode &amp; Resi</th>
                       <th className="py-3 pr-4 font-semibold">Penerima</th>
                       <th className="py-3 pr-4 font-semibold">Pengiriman / Bayar</th>
@@ -239,8 +422,18 @@ export default function AdminOrdersPage() {
                   <tbody className="divide-y divide-slate-100">
                     {orders.map((ord) => {
                       const meta = ORDER_STATUS_META[ord.status] || ORDER_STATUS_META.pending;
+                      const isChecked = selectedIds.includes(ord.id);
                       return (
-                        <tr key={ord.id}>
+                        <tr key={ord.id} className={isChecked ? 'bg-brand-50/50' : ''}>
+                          <td className="py-3 pr-3">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => toggleSelectOne(ord.id)}
+                              aria-label={`Pilih pesanan ${ord.order_code}`}
+                              className="w-4 h-4 rounded border-slate-300 text-brand-700 focus:ring-brand-600"
+                            />
+                          </td>
                           <td className="py-3 pr-4">
                             <p className="font-bold text-slate-900">{ord.order_code}</p>
                             {ord.tracking_number && (
@@ -269,10 +462,19 @@ export default function AdminOrdersPage() {
                             </span>
                           </td>
                           <td className="py-3 text-right">
-                            <div className="inline-flex items-center gap-1.5">
+                            <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
-                                onClick={() => setLabelOrder(ord)}
+                                onClick={() => handleCopySingle(ord)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                                title="Salin info order (Nama, Produk, No Resi)"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                                Salin
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setLabelOrders([ord])}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
                                 title="Cetak Resi & Barcode"
                               >
@@ -282,10 +484,18 @@ export default function AdminOrdersPage() {
                               <button
                                 type="button"
                                 onClick={() => openDetail(ord)}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-800 text-xs font-bold"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-800 text-xs font-bold"
                               >
                                 <Eye className="w-3.5 h-3.5" />
                                 Kelola
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteConfirm({ mode: 'single', order: ord })}
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold"
+                                title="Hapus pesanan"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           </td>
@@ -357,8 +567,8 @@ export default function AdminOrdersPage() {
                 />
                 <button
                   type="button"
-                  onClick={() => setLabelOrder(selectedOrder)}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors"
+                  onClick={() => setLabelOrders([selectedOrder])}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-950 hover:bg-brand-900 text-white text-xs font-bold transition-colors"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   Cetak Label Pengiriman &amp; Barcode
@@ -497,10 +707,61 @@ export default function AdminOrdersPage() {
       </Modal>
 
       <ShippingLabelModal
-        isOpen={Boolean(labelOrder)}
-        onClose={() => setLabelOrder(null)}
-        order={labelOrder}
+        isOpen={labelOrders.length > 0}
+        onClose={() => setLabelOrders([])}
+        orders={labelOrders}
       />
+
+      <Modal
+        isOpen={Boolean(deleteConfirm)}
+        onClose={() => setDeleteConfirm(null)}
+        title="Konfirmasi Hapus Pesanan"
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4 text-sm">
+          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900">
+            {deleteConfirm?.mode === 'all' ? (
+              <p>
+                Anda yakin ingin menghapus <strong>SEMUA ({pagination.total}) pesanan</strong> di
+                database? Tindakan ini permanen dan cocok dilakukan setelah seluruh resi selesai dicetak.
+              </p>
+            ) : deleteConfirm?.mode === 'selected' ? (
+              <p>
+                Anda yakin ingin menghapus <strong>{selectedIds.length} pesanan terpilih</strong>?
+                Data resi dan riwayat pelacakannya akan terhapus permanen.
+              </p>
+            ) : (
+              <p>
+                Hapus pesanan <strong>{deleteConfirm?.order?.order_code}</strong> atas nama{' '}
+                <strong>{deleteConfirm?.order?.recipient_name}</strong>?
+              </p>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeleteConfirm(null)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleConfirmDelete}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-60"
+            >
+              {deleting ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="w-3.5 h-3.5" />
+              )}
+              Ya, Hapus Permanen
+            </button>
+          </div>
+        </div>
+      </Modal>
     </AdminLayout>
   );
 }

@@ -322,7 +322,7 @@ export default function CheckoutPage() {
                     <Truck className="w-5 h-5 text-brand-700 shrink-0 mt-0.5" />
                     <div>
                       <p className="font-bold text-sm text-slate-900">
-                        2. Pengiriman Reguler (Ongkir Diatur Toko)
+                        2. Pengiriman Reguler
                       </p>
                       <p className="text-xs text-slate-600 mt-0.5">
                         Gratis ongkir untuk belanja selain Gercep Fresh min.{' '}

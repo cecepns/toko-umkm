@@ -42,6 +42,13 @@ export const SHIPPING_METHOD_META = {
   member_free: 'Gratis Ongkir Member',
 };
 
+export const getBuyerShippingLabel = (order) => {
+  if (!order) return 'Pengiriman Toko';
+  if (order.shipping_method === 'cod') return 'COD Tim Toko (+Rp 5.000)';
+  if (order.shipping_method === 'member_free') return 'Gratis Ongkir Member';
+  return order.courier_name || 'Pengiriman Reguler';
+};
+
 export const RETURN_STATUS_META = {
   pending: { label: 'Menunggu Tinjauan', color: 'bg-amber-100 text-amber-800 border-amber-200' },
   approved: { label: 'Disetujui', color: 'bg-brand-100 text-brand-800 border-brand-200' },

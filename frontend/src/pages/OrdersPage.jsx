@@ -22,7 +22,7 @@ import {
   formatRupiah,
   formatDate,
   ORDER_STATUS_META,
-  SHIPPING_METHOD_META,
+  getBuyerShippingLabel,
 } from '@/utils/format';
 import { useAuth } from '@/context/AuthContext';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -249,8 +249,7 @@ export default function OrdersPage() {
                         )}
                       </div>
                       <span className="block text-xs text-slate-500 mt-0.5">
-                        {formatDate(order.created_at)} •{' '}
-                        {SHIPPING_METHOD_META[order.shipping_method] || order.courier_name || 'Pengiriman Toko'}
+                        {formatDate(order.created_at)} • {getBuyerShippingLabel(order)}
                       </span>
                     </div>
                     <span className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${meta.color}`}>
@@ -400,10 +399,7 @@ export default function OrdersPage() {
                 </div>
                 <p className="text-slate-600">
                   Metode:{' '}
-                  <strong className="text-slate-800">
-                    {SHIPPING_METHOD_META[selectedOrder.shipping_method] ||
-                      selectedOrder.shipping_method}
-                  </strong>
+                  <strong className="text-slate-800">{getBuyerShippingLabel(selectedOrder)}</strong>
                 </p>
                 {selectedOrder.courier_name && (
                   <p className="text-slate-600">

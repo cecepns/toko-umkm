@@ -98,6 +98,7 @@ export default function HomePage() {
   const [categories, setCategories] = useState([]);
   const [featuredProducts, setFeaturedProducts] = useState([]);
   const [latestProducts, setLatestProducts] = useState([]);
+  const [storeSettings, setStoreSettings] = useState(null);
   const [loading, setLoading] = useState(true);
   const { openMembershipModal } = useMembership();
 
@@ -105,7 +106,7 @@ export default function HomePage() {
     let active = true;
     const loadHomeData = async () => {
       try {
-        const [bannerRes, catRes, featRes, latestRes] = await Promise.all([
+        const [bannerRes, catRes, featRes, latestRes, settingsRes] = await Promise.all([
           requestGet(API_ENDPOINTS.BANNERS.LIST, { active_only: true, limit: 10 }),
           requestGet(API_ENDPOINTS.CATEGORIES.LIST, { active_only: true, limit: 12 }),
           requestGet(API_ENDPOINTS.PRODUCTS.LIST, {
@@ -119,12 +120,14 @@ export default function HomePage() {
             sort: 'newest',
             limit: 8,
           }),
+          requestGet(API_ENDPOINTS.SETTINGS.GET).catch(() => null),
         ]);
         if (!active) return;
         setBanners(bannerRes.data || []);
         setCategories(catRes.data || []);
         setFeaturedProducts(featRes.data || []);
         setLatestProducts(latestRes.data || []);
+        if (settingsRes?.data) setStoreSettings(settingsRes.data);
       } catch {
         // Handled cleanly by empty states
       } finally {
@@ -229,19 +232,23 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* Store Hero Section (Compact) */}
+        {/* Store Hero / Pengumuman Section (Editable dari Pengaturan Toko) */}
         <section className="rounded-2xl bg-gradient-to-r from-brand-900 via-brand-700 to-brand-600 text-white px-4 py-3.5 sm:px-6 sm:py-5 shadow-sm">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-5">
             <div className="space-y-1.5 max-w-xl text-center sm:text-left">
-              <span className="inline-block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gold-400">
-                TOKO UMKM • Sliyeg, Indramayu
-              </span>
+              {(storeSettings?.hero_badge ?? 'TOKO UMKM • Sliyeg, Indramayu') && (
+                <span className="inline-block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gold-400">
+                  {storeSettings?.hero_badge ?? 'TOKO UMKM • Sliyeg, Indramayu'}
+                </span>
+              )}
               <h2 className="text-base sm:text-xl font-extrabold tracking-tight leading-snug">
-                Belanja Kebutuhan Harian &amp; Produk UMKM Terlengkap
+                {storeSettings?.hero_title || 'Belanja Kebutuhan Harian & Produk UMKM Terlengkap'}
               </h2>
-              <p className="hidden sm:block text-xs text-brand-100 leading-relaxed">
-                Buah &amp; sayur segar, sembako, kuliner UMKM, fashion, hingga kebutuhan rumah siap kirim dari Indramayu.
-              </p>
+              {storeSettings?.hero_subtitle && (
+                <p className="text-[11px] sm:text-xs text-brand-100 leading-snug line-clamp-2">
+                  {storeSettings.hero_subtitle}
+                </p>
+              )}
               <div className="pt-1 flex flex-wrap items-center justify-center sm:justify-start gap-2">
                 <Link
                   to="/katalog"
