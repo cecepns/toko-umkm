@@ -38,8 +38,12 @@ export default function LoginPage() {
     <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
       <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6">
         <div className="flex flex-col items-center text-center">
-          <div className="w-16 h-16 rounded-2xl bg-brand-700 flex items-center justify-center shadow-md mb-3">
-            <Zap className="w-9 h-9 fill-gold-400 text-gold-400" />
+          <div className="w-20 h-20 rounded-2xl bg-white border border-brand-100 p-2 flex items-center justify-center shadow-sm mb-3">
+            <img
+              src="/logo.png"
+              alt="Logo GERCEP EXPRES"
+              className="w-full h-full object-contain"
+            />
           </div>
           <h1 className="text-xl font-extrabold text-slate-900">Login GERCEP EXPRES</h1>
           <p className="text-xs text-slate-500 mt-1">

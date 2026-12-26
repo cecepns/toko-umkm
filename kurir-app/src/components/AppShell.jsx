@@ -42,14 +42,22 @@ export default function AppShell({ title = 'GERCEP EXPRES', showBack = false, ch
                 <Menu className="w-5 h-5" />
               </Link>
             )}
-            <div className="min-w-0">
-              <div className="flex items-center gap-1">
-                <Zap className="w-4 h-4 fill-gold-400 text-gold-400 shrink-0" />
-                <span className="text-sm font-extrabold tracking-tight truncate">{title}</span>
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-white p-0.5 shrink-0 flex items-center justify-center shadow-2xs">
+                <img
+                  src="/logo.png"
+                  alt="Logo GERCEP EXPRES"
+                  className="w-full h-full object-contain"
+                />
               </div>
-              <p className="text-[10px] text-brand-200 leading-none">
-                {isAdmin ? 'Mode Admin Cabang' : 'Mode Kurir Lapangan'}
-              </p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1">
+                  <span className="text-sm font-extrabold tracking-tight truncate">{title}</span>
+                </div>
+                <p className="text-[10px] text-brand-200 leading-none">
+                  {isAdmin ? 'Mode Admin Cabang' : 'Mode Kurir Lapangan'}
+                </p>
+              </div>
             </div>
           </div>
 

@@ -24,13 +24,12 @@ export default function SplashPage() {
           onClick={handleEnter}
           className="group mx-auto flex flex-col items-center focus:outline-none"
         >
-          <div className="w-36 h-36 rounded-[2rem] bg-white p-5 shadow-2xl ring-4 ring-gold-400/50 group-hover:scale-105 group-active:scale-95 transition-transform flex flex-col items-center justify-center">
-            <div className="w-20 h-20 rounded-2xl bg-brand-700 flex items-center justify-center shadow-inner">
-              <Zap className="w-12 h-12 fill-gold-400 text-gold-400" />
-            </div>
-            <span className="mt-2 text-[11px] font-extrabold tracking-widest text-brand-900 uppercase">
-              TOKO UMKM
-            </span>
+          <div className="w-36 h-36 rounded-[2rem] bg-white p-3 shadow-2xl ring-4 ring-gold-400/50 group-hover:scale-105 group-active:scale-95 transition-transform flex items-center justify-center overflow-hidden">
+            <img
+              src="/logo.png"
+              alt="Logo GERCEP EXPRES"
+              className="w-full h-full object-contain"
+            />
           </div>
 
           <div className="mt-6 space-y-1.5">

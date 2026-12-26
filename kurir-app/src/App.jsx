@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import InstallPwaButton from '@/components/InstallPwaButton';
 
 import SplashPage from '@/pages/SplashPage';
 import LoginPage from '@/pages/LoginPage';
@@ -28,6 +29,7 @@ export default function App() {
             style: { borderRadius: '12px', fontSize: '13px', fontWeight: 600 },
           }}
         />
+        <InstallPwaButton />
         <Routes>
           <Route path="/" element={<SplashPage />} />
           <Route path="/login" element={<LoginPage />} />
