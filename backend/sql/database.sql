@@ -37,7 +37,8 @@ CREATE TABLE `users` (
   `email` VARCHAR(150) NOT NULL,
   `phone` VARCHAR(30) DEFAULT NULL,
   `password_hash` VARCHAR(255) NOT NULL,
-  `role` ENUM('admin', 'buyer') NOT NULL DEFAULT 'buyer',
+  `role` ENUM('admin', 'buyer', 'courier') NOT NULL DEFAULT 'buyer',
+  `branch_name` VARCHAR(100) DEFAULT NULL,
   `address` TEXT DEFAULT NULL,
   `reset_code` VARCHAR(10) DEFAULT NULL,
   `reset_expires_at` TIMESTAMP NULL DEFAULT NULL,
@@ -170,6 +171,12 @@ CREATE TABLE `orders` (
   `payment_qris_image_url` VARCHAR(255) DEFAULT NULL,
   `shipping_method` ENUM('cod', 'custom_shipping', 'member_free') NOT NULL DEFAULT 'custom_shipping',
   `courier_name` VARCHAR(80) DEFAULT NULL,
+  `assigned_courier_id` INT UNSIGNED DEFAULT NULL,
+  `branch_name` VARCHAR(100) DEFAULT NULL,
+  `courier_state` ENUM('pending', 'loaded', 'in_transit', 'delivered', 'delayed', 'transferred') NOT NULL DEFAULT 'pending',
+  `delivery_photo_url` VARCHAR(255) DEFAULT NULL,
+  `delivery_note` VARCHAR(255) DEFAULT NULL,
+  `delivered_at` TIMESTAMP NULL DEFAULT NULL,
   `recipient_name` VARCHAR(120) NOT NULL,
   `recipient_phone` VARCHAR(30) NOT NULL,
   `shipping_address` TEXT NOT NULL,
@@ -358,6 +365,7 @@ CREATE TABLE `store_settings` (
   `free_shipping_min` DECIMAL(12, 2) NOT NULL DEFAULT 100000.00,
   `gercep_fresh_min` DECIMAL(12, 2) NOT NULL DEFAULT 30000.00,
   `cod_admin_fee` DECIMAL(12, 2) NOT NULL DEFAULT 5000.00,
+  `membership_fee` DECIMAL(12, 2) NOT NULL DEFAULT 20000.00,
   `instagram_url` VARCHAR(255) DEFAULT NULL,
   `tiktok_url` VARCHAR(255) DEFAULT NULL,
   `facebook_url` VARCHAR(255) DEFAULT NULL,
@@ -365,8 +373,8 @@ CREATE TABLE `store_settings` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT INTO `store_settings` (`id`, `store_name`, `tagline`, `hero_badge`, `hero_title`, `hero_subtitle`, `address`, `phone`, `default_shipping_cost`, `free_shipping_min`, `gercep_fresh_min`, `cod_admin_fee`) VALUES
-(1, 'TOKO UMKM', 'Belanja Kebutuhan Harian & Produk UMKM Terlengkap', 'TOKO UMKM • Sliyeg, Indramayu', 'Belanja Kebutuhan Harian & Produk UMKM Terlengkap', 'Buah & sayur segar, sembako, kuliner UMKM, fashion, hingga kebutuhan rumah siap kirim dari Indramayu.', 'Gang Nyilapda Kriya, RT.30/RW.07, Desa Tugu Lor, Kec. Sliyeg, Kab. Indramayu, Jawa Barat 45281, Indonesia', '081229001234', 15000.00, 100000.00, 30000.00, 5000.00);
+INSERT INTO `store_settings` (`id`, `store_name`, `tagline`, `hero_badge`, `hero_title`, `hero_subtitle`, `address`, `phone`, `default_shipping_cost`, `free_shipping_min`, `gercep_fresh_min`, `cod_admin_fee`, `membership_fee`) VALUES
+(1, 'TOKO UMKM', 'Belanja Kebutuhan Harian & Produk UMKM Terlengkap', 'TOKO UMKM • Sliyeg, Indramayu', 'Belanja Kebutuhan Harian & Produk UMKM Terlengkap', 'Buah & sayur segar, sembako, kuliner UMKM, fashion, hingga kebutuhan rumah siap kirim dari Indramayu.', 'Gang Nyilapda Kriya, RT.30/RW.07, Desa Tugu Lor, Kec. Sliyeg, Kab. Indramayu, Jawa Barat 45281, Indonesia', '081229001234', 15000.00, 100000.00, 30000.00, 5000.00, 20000.00);
 
 -- ==========================================================
 -- Sample Seed Data

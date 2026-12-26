@@ -21,6 +21,7 @@ export default function AdminSettingsPage() {
   const [freeShippingMin, setFreeShippingMin] = useState('100000');
   const [gercepFreshMin, setGercepFreshMin] = useState('30000');
   const [codAdminFee, setCodAdminFee] = useState('5000');
+  const [membershipFee, setMembershipFee] = useState('20000');
   const [instagramUrl, setInstagramUrl] = useState('');
   const [tiktokUrl, setTiktokUrl] = useState('');
   const [facebookUrl, setFacebookUrl] = useState('');
@@ -42,6 +43,7 @@ export default function AdminSettingsPage() {
           setFreeShippingMin(String(s.free_shipping_min ?? 100000));
           setGercepFreshMin(String(s.gercep_fresh_min ?? 30000));
           setCodAdminFee(String(s.cod_admin_fee ?? 5000));
+          setMembershipFee(String(s.membership_fee ?? 20000));
           setInstagramUrl(s.instagram_url || '');
           setTiktokUrl(s.tiktok_url || '');
           setFacebookUrl(s.facebook_url || '');
@@ -76,6 +78,7 @@ export default function AdminSettingsPage() {
         free_shipping_min: Number(freeShippingMin || 100000),
         gercep_fresh_min: Number(gercepFreshMin || 30000),
         cod_admin_fee: Number(codAdminFee || 5000),
+        membership_fee: Number(membershipFee || 20000),
         instagram_url: instagramUrl.trim(),
         tiktok_url: tiktokUrl.trim(),
         facebook_url: facebookUrl.trim(),
@@ -272,6 +275,22 @@ export default function AdminSettingsPage() {
                   onChange={(e) => setCodAdminFee(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
                 />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Harga Langganan Member Buah &amp; Sayur / Bulan (Rp)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={membershipFee}
+                  onChange={(e) => setMembershipFee(e.target.value)}
+                  placeholder="20000"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Harga langganan ini otomatis diperbarui di seluruh halaman toko &amp; pendaftaran member.
+                </p>
               </div>
             </div>
           </div>

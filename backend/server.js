@@ -221,6 +221,13 @@ const requireAdmin = (req, res, next) => {
   return next();
 };
 
+const requireCourierOrAdmin = (req, res, next) => {
+  if (!req.user || !['admin', 'courier'].includes(req.user.role)) {
+    return res.status(403).json({ success: false, message: 'Akses ditolak. Khusus Kurir atau Admin.' });
+  }
+  return next();
+};
+
 // Attach product images helper
 const attachProductImages = async (products) => {
   if (!products.length) return [];
@@ -329,6 +336,7 @@ app.post('/api/auth/login', async (req, res) => {
       email: userRow.email,
       phone: userRow.phone,
       role: userRow.role,
+      branch_name: userRow.branch_name || null,
       address: userRow.address,
     };
     const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
@@ -469,7 +477,7 @@ app.post('/api/auth/reset-password', async (req, res) => {
 app.get('/api/auth/profile', authenticateToken, async (req, res) => {
   try {
     const [rows] = await pool.query(
-      'SELECT id, name, email, phone, role, address, created_at FROM users WHERE id = ?',
+      'SELECT id, name, email, phone, role, branch_name, address, created_at FROM users WHERE id = ?',
       [req.user.id]
     );
     if (rows.length === 0) {
@@ -1486,7 +1494,7 @@ app.get('/api/orders/by-code/:code', authenticateToken, async (req, res) => {
       return res.status(404).json({ success: false, message: 'Pesanan / Resi tidak ditemukan' });
     }
     const order = rows[0];
-    if (req.user.role !== 'admin' && order.user_id !== req.user.id) {
+    if (!['admin', 'courier'].includes(req.user.role) && order.user_id !== req.user.id) {
       return res.status(403).json({ success: false, message: 'Akses ditolak' });
     }
     const [enriched] = await attachOrdersDetails([order]);
@@ -1564,7 +1572,7 @@ app.get('/api/orders/:id', authenticateToken, async (req, res) => {
       return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan' });
     }
     const order = rows[0];
-    if (req.user.role !== 'admin' && order.user_id !== req.user.id) {
+    if (!['admin', 'courier'].includes(req.user.role) && order.user_id !== req.user.id) {
       return res.status(403).json({ success: false, message: 'Akses ditolak' });
     }
 
@@ -2573,11 +2581,12 @@ app.post('/api/memberships', optionalAuthenticateToken, upload.single('payment_p
       }
     }
 
-    let monthlyFee = 20000;
+    const [settingsFeeRows] = await pool.query('SELECT membership_fee FROM store_settings WHERE id = 1');
+    let monthlyFee = Number(settingsFeeRows[0]?.membership_fee ?? 20000);
     let resolvedCategoryId = category_id ? Number(category_id) : null;
     if (resolvedCategoryId) {
       const [catRows] = await pool.query('SELECT id, membership_fee FROM categories WHERE id = ?', [resolvedCategoryId]);
-      if (catRows.length > 0 && Number(catRows[0].membership_fee) > 0) {
+      if (catRows.length > 0 && Number(catRows[0].membership_fee) > 0 && !settingsFeeRows[0]?.membership_fee) {
         monthlyFee = Number(catRows[0].membership_fee);
       } else if (catRows.length === 0) {
         resolvedCategoryId = null;
@@ -2873,6 +2882,7 @@ app.put('/api/settings', authenticateToken, requireAdmin, async (req, res) => {
       free_shipping_min,
       gercep_fresh_min,
       cod_admin_fee,
+      membership_fee,
       instagram_url,
       tiktok_url,
       facebook_url,
@@ -2881,10 +2891,13 @@ app.put('/api/settings', authenticateToken, requireAdmin, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Nama toko wajib diisi' });
     }
 
+    const resolvedMembershipFee =
+      membership_fee !== undefined ? Math.max(0, Number(membership_fee)) : 20000;
+
     await pool.query(
       `UPDATE store_settings
        SET store_name = ?, tagline = ?, hero_badge = ?, hero_title = ?, hero_subtitle = ?, address = ?, phone = ?,
-           default_shipping_cost = ?, free_shipping_min = ?, gercep_fresh_min = ?, cod_admin_fee = ?,
+           default_shipping_cost = ?, free_shipping_min = ?, gercep_fresh_min = ?, cod_admin_fee = ?, membership_fee = ?,
            instagram_url = ?, tiktok_url = ?, facebook_url = ?
        WHERE id = 1`,
       [
@@ -2899,16 +2912,560 @@ app.put('/api/settings', authenticateToken, requireAdmin, async (req, res) => {
         free_shipping_min !== undefined ? Math.max(0, Number(free_shipping_min)) : 100000,
         gercep_fresh_min !== undefined ? Math.max(0, Number(gercep_fresh_min)) : 30000,
         cod_admin_fee !== undefined ? Math.max(0, Number(cod_admin_fee)) : 5000,
+        resolvedMembershipFee,
         instagram_url ? String(instagram_url).trim() : null,
         tiktok_url ? String(tiktok_url).trim() : null,
         facebook_url ? String(facebook_url).trim() : null,
       ]
     );
 
+    if (membership_fee !== undefined) {
+      await pool.query('UPDATE categories SET membership_fee = ? WHERE has_membership = 1', [
+        resolvedMembershipFee,
+      ]);
+    }
+
     const [rows] = await pool.query('SELECT * FROM store_settings WHERE id = 1');
     res.json({ success: true, message: 'Pengaturan toko berhasil disimpan', data: rows[0] });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Gagal menyimpan pengaturan toko', error: err.message });
+  }
+});
+
+// ==========================================================
+// Courier / Delivery App Routes (GERCEP EXPRES)
+// ==========================================================
+app.get('/api/courier/summary', authenticateToken, requireCourierOrAdmin, async (req, res) => {
+  try {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const [[counts]] = await pool.query(
+      `SELECT
+         COUNT(*) AS total_orders,
+         SUM(CASE WHEN DATE(created_at) = ? THEN 1 ELSE 0 END) AS today_orders,
+         SUM(CASE WHEN status NOT IN ('delivered', 'completed', 'cancelled') AND courier_state IN ('pending', 'loaded') THEN 1 ELSE 0 END) AS belum_kirim,
+         SUM(CASE WHEN (status = 'shipped' OR courier_state = 'in_transit') AND courier_state NOT IN ('delivered', 'delayed', 'transferred') THEN 1 ELSE 0 END) AS sedang_diantar,
+         SUM(CASE WHEN status IN ('delivered', 'completed') OR courier_state = 'delivered' THEN 1 ELSE 0 END) AS terkirim,
+         SUM(CASE WHEN courier_state = 'delayed' THEN 1 ELSE 0 END) AS tertunda,
+         SUM(CASE WHEN courier_state = 'transferred' THEN 1 ELSE 0 END) AS transfer_paket
+       FROM orders
+       WHERE status != 'cancelled'`,
+      [todayStr]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        total_orders: Number(counts?.total_orders || 0),
+        today_orders: Number(counts?.today_orders || 0),
+        belum_kirim: Number(counts?.belum_kirim || 0),
+        sedang_diantar: Number(counts?.sedang_diantar || 0),
+        terkirim: Number(counts?.terkirim || 0),
+        tertunda: Number(counts?.tertunda || 0),
+        transfer_paket: Number(counts?.transfer_paket || 0),
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat ringkasan kurir', error: err.message });
+  }
+});
+
+app.get('/api/courier/daily-folders', authenticateToken, requireAdmin, async (_req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT
+         DATE_FORMAT(created_at, '%Y-%m-%d') AS order_date,
+         DATE_FORMAT(created_at, '%d-%m-%Y') AS folder_label,
+         COUNT(*) AS total_orders,
+         SUM(CASE WHEN shipping_method = 'cod' THEN 1 ELSE 0 END) AS cod_count,
+         SUM(CASE WHEN shipping_method != 'cod' THEN 1 ELSE 0 END) AS transfer_count,
+         SUM(CASE WHEN status IN ('delivered', 'completed') OR courier_state = 'delivered' THEN 1 ELSE 0 END) AS delivered_count,
+         SUM(CASE WHEN status NOT IN ('delivered', 'completed', 'cancelled') THEN 1 ELSE 0 END) AS pending_count,
+         COALESCE(SUM(total_amount), 0) AS total_amount
+       FROM orders
+       WHERE status != 'cancelled'
+       GROUP BY DATE_FORMAT(created_at, '%Y-%m-%d'), DATE_FORMAT(created_at, '%d-%m-%Y')
+       ORDER BY order_date DESC
+       LIMIT 31`
+    );
+
+    res.json({
+      success: true,
+      data: rows.map((r) => ({
+        ...r,
+        total_orders: Number(r.total_orders || 0),
+        cod_count: Number(r.cod_count || 0),
+        transfer_count: Number(r.transfer_count || 0),
+        delivered_count: Number(r.delivered_count || 0),
+        pending_count: Number(r.pending_count || 0),
+        total_amount: Number(r.total_amount || 0),
+      })),
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat folder harian order', error: err.message });
+  }
+});
+
+app.get('/api/courier/orders', authenticateToken, requireCourierOrAdmin, async (req, res) => {
+  try {
+    const { page, limit, offset } = parsePagination(req.query);
+    const search = req.query.search ? String(req.query.search).trim() : '';
+    const date = req.query.date ? String(req.query.date).trim() : '';
+    const courierState = req.query.courier_state ? String(req.query.courier_state).trim() : '';
+    const assignedOnly = req.query.assigned_to_me === 'true';
+
+    const where = ["o.status != 'cancelled'"];
+    const params = [];
+
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      where.push('DATE(o.created_at) = ?');
+      params.push(date);
+    }
+    if (courierState === 'belum_kirim') {
+      where.push("o.status NOT IN ('delivered', 'completed') AND o.courier_state IN ('pending', 'loaded')");
+    } else if (courierState === 'sedang_diantar') {
+      where.push("(o.status = 'shipped' OR o.courier_state = 'in_transit') AND o.courier_state NOT IN ('delivered', 'delayed', 'transferred')");
+    } else if (courierState === 'terkirim') {
+      where.push("(o.status IN ('delivered', 'completed') OR o.courier_state = 'delivered')");
+    } else if (courierState === 'tertunda') {
+      where.push("o.courier_state = 'delayed'");
+    } else if (courierState === 'transfer') {
+      where.push("o.courier_state = 'transferred'");
+    } else if (courierState && ['pending', 'loaded', 'in_transit', 'delivered', 'delayed', 'transferred'].includes(courierState)) {
+      where.push('o.courier_state = ?');
+      params.push(courierState);
+    }
+
+    if (assignedOnly) {
+      where.push('o.assigned_courier_id = ?');
+      params.push(req.user.id);
+    }
+
+    if (search) {
+      where.push('(o.order_code LIKE ? OR o.tracking_number LIKE ? OR o.recipient_name LIKE ? OR o.recipient_phone LIKE ? OR o.shipping_address LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+    }
+
+    const whereSql = `WHERE ${where.join(' AND ')}`;
+    const [[countRow]] = await pool.query(`SELECT COUNT(*) AS total FROM orders o ${whereSql}`, params);
+
+    const [orders] = await pool.query(
+      `SELECT o.*, u.name AS buyer_name, u.email AS buyer_email, c.name AS assigned_courier_name
+       FROM orders o
+       LEFT JOIN users u ON o.user_id = u.id
+       LEFT JOIN users c ON o.assigned_courier_id = c.id
+       ${whereSql}
+       ORDER BY o.created_at DESC, o.id DESC
+       LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+
+    const enriched = await attachOrdersDetails(orders);
+    res.json({
+      success: true,
+      data: enriched,
+      pagination: buildPaginationResponse(page, limit, countRow.total),
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat daftar paket kurir', error: err.message });
+  }
+});
+
+app.post('/api/courier/scan-input', authenticateToken, requireCourierOrAdmin, async (req, res) => {
+  try {
+    const code = String(req.body.code || '').trim();
+    const location = String(req.body.location || '').trim();
+    const note = String(req.body.note || '').trim();
+    if (!code) {
+      return res.status(400).json({ success: false, message: 'Nomor resi atau kode order wajib diisi' });
+    }
+
+    const [rows] = await pool.query(
+      'SELECT * FROM orders WHERE tracking_number = ? OR order_code = ? LIMIT 1',
+      [code, code]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: `Resi "${code}" tidak ditemukan` });
+    }
+    const order = rows[0];
+    if (order.status === 'cancelled') {
+      return res.status(400).json({ success: false, message: 'Pesanan ini berstatus dibatalkan' });
+    }
+
+    const [[courierUser]] = await pool.query('SELECT id, name, branch_name FROM users WHERE id = ?', [req.user.id]);
+    const courierLabel = courierUser?.name || 'Kurir Gercep Expres';
+    const branchLabel = location || courierUser?.branch_name || 'Cabang Gercep Expres';
+
+    await pool.query(
+      `UPDATE orders
+       SET status = 'shipped',
+           courier_state = 'in_transit',
+           assigned_courier_id = ?,
+           courier_name = ?,
+           branch_name = COALESCE(?, branch_name)
+       WHERE id = ?`,
+      [req.user.id, courierLabel, courierUser?.branch_name || null, order.id]
+    );
+
+    await pool.query(
+      `INSERT INTO order_tracking_logs (order_id, status, title, description, location, scanned_by)
+       VALUES (?, 'shipped', 'Scan Input Kurir — Sedang Diantar', ?, ?, ?)`,
+      [
+        order.id,
+        note || `Paket discan input oleh ${courierLabel} dan sedang dibawa menuju alamat pelanggan.`,
+        branchLabel,
+        req.user.id,
+      ]
+    );
+
+    const [updated] = await pool.query('SELECT * FROM orders WHERE id = ?', [order.id]);
+    const [enriched] = await attachOrdersDetails(updated);
+    res.json({
+      success: true,
+      message: `Scan Input berhasil: ${order.order_code} masuk daftar antar`,
+      data: enriched,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memproses scan input', error: err.message });
+  }
+});
+
+app.post(
+  '/api/courier/scan-output',
+  authenticateToken,
+  requireCourierOrAdmin,
+  upload.single('delivery_photo'),
+  async (req, res) => {
+    try {
+      const code = String(req.body.code || '').trim();
+      const action = String(req.body.action || 'delivered').trim(); // delivered | delayed | transferred
+      const note = String(req.body.note || '').trim();
+      const targetBranch = String(req.body.branch_name || '').trim();
+      const location = String(req.body.location || '').trim();
+
+      if (!code) {
+        if (req.file) removeUploadedFile(`/uploads/${req.file.filename}`);
+        return res.status(400).json({ success: false, message: 'Nomor resi atau kode order wajib diisi' });
+      }
+      if (!['delivered', 'delayed', 'transferred'].includes(action)) {
+        if (req.file) removeUploadedFile(`/uploads/${req.file.filename}`);
+        return res.status(400).json({ success: false, message: 'Aksi scan output tidak valid' });
+      }
+
+      const [rows] = await pool.query(
+        'SELECT * FROM orders WHERE tracking_number = ? OR order_code = ? LIMIT 1',
+        [code, code]
+      );
+      if (rows.length === 0) {
+        if (req.file) removeUploadedFile(`/uploads/${req.file.filename}`);
+        return res.status(404).json({ success: false, message: `Resi "${code}" tidak ditemukan` });
+      }
+      const order = rows[0];
+      const [[courierUser]] = await pool.query('SELECT id, name, branch_name FROM users WHERE id = ?', [req.user.id]);
+      const courierLabel = courierUser?.name || 'Kurir Gercep Expres';
+      const photoUrl = req.file ? `/uploads/${req.file.filename}` : null;
+
+      if (action === 'delivered') {
+        if (photoUrl && order.delivery_photo_url) {
+          removeUploadedFile(order.delivery_photo_url);
+        }
+        await pool.query(
+          `UPDATE orders
+           SET status = 'delivered',
+               courier_state = 'delivered',
+               assigned_courier_id = COALESCE(assigned_courier_id, ?),
+               delivery_photo_url = COALESCE(?, delivery_photo_url),
+               delivery_note = ?,
+               delivered_at = NOW()
+           WHERE id = ?`,
+          [req.user.id, photoUrl, note || 'Paket diterima di alamat tujuan', order.id]
+        );
+        await pool.query(
+          `INSERT INTO order_tracking_logs (order_id, status, title, description, location, scanned_by)
+           VALUES (?, 'delivered', 'Scan Output — Paket Terkirim', ?, ?, ?)`,
+          [
+            order.id,
+            note || `Paket telah diantar & discan selesai oleh ${courierLabel}.`,
+            location || order.shipping_address?.slice(0, 110) || 'Alamat Tujuan',
+            req.user.id,
+          ]
+        );
+      } else if (action === 'delayed') {
+        await pool.query(
+          `UPDATE orders
+           SET courier_state = 'delayed',
+               delivery_note = ?,
+               assigned_courier_id = COALESCE(assigned_courier_id, ?)
+           WHERE id = ?`,
+          [note || 'Pengiriman tertunda sementara', req.user.id, order.id]
+        );
+        await pool.query(
+          `INSERT INTO order_tracking_logs (order_id, status, title, description, location, scanned_by)
+           VALUES (?, ?, 'Pengiriman Tertunda', ?, ?, ?)`,
+          [
+            order.id,
+            order.status,
+            note || `Pengiriman tertunda oleh ${courierLabel}.`,
+            location || courierUser?.branch_name || 'Lapangan',
+            req.user.id,
+          ]
+        );
+      } else if (action === 'transferred') {
+        await pool.query(
+          `UPDATE orders
+           SET courier_state = 'transferred',
+               branch_name = ?,
+               delivery_note = ?,
+               status = 'ready_to_ship'
+           WHERE id = ?`,
+          [targetBranch || 'Cabang Lain', note || 'Transfer paket (salah sortir cabang)', order.id]
+        );
+        await pool.query(
+          `INSERT INTO order_tracking_logs (order_id, status, title, description, location, scanned_by)
+           VALUES (?, 'ready_to_ship', 'Transfer Paket (Salah Sortir)', ?, ?, ?)`,
+          [
+            order.id,
+            note || `Paket dipindahkan ke ${targetBranch || 'cabang tujuan'} oleh ${courierLabel}.`,
+            targetBranch || location || 'Cabang Sortir',
+            req.user.id,
+          ]
+        );
+      }
+
+      const [updated] = await pool.query('SELECT * FROM orders WHERE id = ?', [order.id]);
+      const [enriched] = await attachOrdersDetails(updated);
+      const labelMap = {
+        delivered: 'Paket ditandai Terkirim (Scan Output)',
+        delayed: 'Paket ditandai Tertunda',
+        transferred: 'Paket berhasil ditransfer ke cabang tujuan',
+      };
+      res.json({ success: true, message: labelMap[action], data: enriched });
+    } catch (err) {
+      res.status(500).json({ success: false, message: 'Gagal memproses scan output', error: err.message });
+    }
+  }
+);
+
+app.patch('/api/courier/orders/:id/status', authenticateToken, requireCourierOrAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, courier_state, branch_name, scan_location, scan_note } = req.body || {};
+    const allowedStatus = [
+      'pending',
+      'waiting_verification',
+      'paid',
+      'processing',
+      'ready_to_ship',
+      'shipped',
+      'delivered',
+      'completed',
+      'cancelled',
+    ];
+    if (status && !allowedStatus.includes(status)) {
+      return res.status(400).json({ success: false, message: 'Status tidak valid' });
+    }
+
+    const [rows] = await pool.query('SELECT * FROM orders WHERE id = ?', [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan' });
+    }
+    const existing = rows[0];
+    const nextStatus = status || existing.status;
+
+    let nextCourierState = courier_state || existing.courier_state;
+    if (!courier_state && status) {
+      if (['delivered', 'completed'].includes(status)) nextCourierState = 'delivered';
+      else if (status === 'shipped') nextCourierState = 'in_transit';
+      else if (status === 'ready_to_ship') nextCourierState = 'loaded';
+      else nextCourierState = 'pending';
+    }
+
+    await pool.query(
+      `UPDATE orders
+       SET status = ?, courier_state = ?, branch_name = COALESCE(?, branch_name), delivery_note = COALESCE(?, delivery_note)
+       WHERE id = ?`,
+      [nextStatus, nextCourierState, branch_name || null, scan_note || null, id]
+    );
+
+    const logMeta = ORDER_TRACKING_DEFAULTS[nextStatus] || { title: `Status: ${nextStatus}`, description: '' };
+    await pool.query(
+      `INSERT INTO order_tracking_logs (order_id, status, title, description, location, scanned_by)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        nextStatus,
+        logMeta.title,
+        scan_note && String(scan_note).trim() ? String(scan_note).trim() : logMeta.description,
+        scan_location && String(scan_location).trim() ? String(scan_location).trim() : 'Gercep Expres',
+        req.user.id,
+      ]
+    );
+
+    const [updated] = await pool.query('SELECT * FROM orders WHERE id = ?', [id]);
+    const [enriched] = await attachOrdersDetails(updated);
+    res.json({ success: true, message: 'Status pengiriman berhasil diperbarui', data: enriched });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memperbarui status', error: err.message });
+  }
+});
+
+app.post('/api/courier/send-branch-report', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { email, date, branch_name } = req.body || {};
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
+      return res.status(400).json({ success: false, message: 'Alamat email kepala cabang wajib valid' });
+    }
+
+    const targetDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date().toISOString().slice(0, 10);
+    const [rawOrders] = await pool.query(
+      "SELECT * FROM orders WHERE DATE(created_at) = ? AND status != 'cancelled' ORDER BY created_at ASC",
+      [targetDate]
+    );
+    const orders = await attachOrdersDetails(rawOrders);
+
+    const codCount = orders.filter((o) => o.shipping_method === 'cod').length;
+    const transferCount = orders.length - codCount;
+    const totalSum = orders.reduce((acc, o) => acc + Number(o.total_amount || 0), 0);
+
+    const rowsHtml = orders
+      .map((o, idx) => {
+        const itemsText = (o.items || [])
+          .map((it) => `${it.product_name} (${it.quantity} ${it.unit || 'Pcs'})`)
+          .join(', ');
+        const payTag = o.shipping_method === 'cod' ? 'COD' : 'Transfer / Lunas';
+        return `
+          <tr>
+            <td style="border:1px solid #cbd5e1;padding:6px;text-align:center;">${idx + 1}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-family:monospace;font-weight:700;">${o.tracking_number || o.order_code}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;"><strong>${o.recipient_name}</strong><br/>${o.recipient_phone}<br/><small>${o.shipping_address}</small></td>
+            <td style="border:1px solid #cbd5e1;padding:6px;">${itemsText || '-'}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;text-align:center;">${payTag}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;text-align:right;font-weight:700;">Rp ${Number(o.total_amount || 0).toLocaleString('id-ID')}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    const transporter = createMailTransporter();
+    await transporter.sendMail({
+      from: `"${DEFAULT_EMAIL_CONFIG.senderName}" <${DEFAULT_EMAIL_CONFIG.senderEmail}>`,
+      replyTo: DEFAULT_EMAIL_CONFIG.senderEmail,
+      to: String(email).trim(),
+      subject: `Laporan Order Harian GERCEP EXPRES (${targetDate})${branch_name ? ` - ${branch_name}` : ''}`,
+      html: `
+        <div style="font-family:Arial,sans-serif;color:#0f172a;">
+          <h2 style="color:#00793a;margin:0 0 6px;">Laporan Daftar Resi &amp; Order Harian — GERCEP EXPRES</h2>
+          <p style="font-size:13px;margin:0 0 12px;">
+            Tanggal: <strong>${targetDate}</strong>${branch_name ? ` • Cabang: <strong>${branch_name}</strong>` : ''}<br/>
+            Total Order: <strong>${orders.length} paket</strong> (COD: ${codCount} | Transfer/Lunas: ${transferCount}) • Total Nominal: <strong>Rp ${totalSum.toLocaleString('id-ID')}</strong>
+          </p>
+          <p style="font-size:12px;color:#475569;margin:0 0 12px;">
+            Gunakan laporan ini untuk pengecekan fisik paket vs daftar order di cabang agar jika ada selisih langsung terdeteksi.
+          </p>
+          <table style="width:100%;border-collapse:collapse;font-size:12px;">
+            <thead>
+              <tr style="background:#ecfdf3;color:#064e29;">
+                <th style="border:1px solid #cbd5e1;padding:6px;">No</th>
+                <th style="border:1px solid #cbd5e1;padding:6px;">No. Resi</th>
+                <th style="border:1px solid #cbd5e1;padding:6px;">Nama, HP &amp; Alamat</th>
+                <th style="border:1px solid #cbd5e1;padding:6px;">Barang Dibeli</th>
+                <th style="border:1px solid #cbd5e1;padding:6px;">Bayar</th>
+                <th style="border:1px solid #cbd5e1;padding:6px;">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml || '<tr><td colspan="6" style="border:1px solid #cbd5e1;padding:10px;text-align:center;">Tidak ada order pada tanggal ini</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      `,
+    });
+
+    res.json({
+      success: true,
+      message: `Laporan order tanggal ${targetDate} (${orders.length} paket) berhasil dikirim ke ${email}`,
+    });
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      message: 'Gagal mengirim email laporan ke kepala cabang',
+      error: err.message,
+    });
+  }
+});
+
+// Admin Courier Account Management
+app.get('/api/admin/couriers', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const search = req.query.search ? String(req.query.search).trim() : '';
+    const where = ["role = 'courier'"];
+    const params = [];
+    if (search) {
+      where.push('(name LIKE ? OR email LIKE ? OR phone LIKE ? OR branch_name LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+    }
+    const [rows] = await pool.query(
+      `SELECT id, name, email, phone, role, branch_name, address, created_at
+       FROM users
+       WHERE ${where.join(' AND ')}
+       ORDER BY created_at DESC`,
+      params
+    );
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal memuat daftar kurir', error: err.message });
+  }
+});
+
+app.post('/api/admin/couriers', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { name, email, phone, password, branch_name, address } = req.body || {};
+    if (!name || !email || !password) {
+      return res.status(400).json({ success: false, message: 'Nama kurir, email/ID login, dan password wajib diisi' });
+    }
+    if (String(password).length < 6) {
+      return res.status(400).json({ success: false, message: 'Password minimal 6 karakter' });
+    }
+    const cleanEmail = String(email).trim().toLowerCase();
+    const [dup] = await pool.query('SELECT id FROM users WHERE email = ?', [cleanEmail]);
+    if (dup.length > 0) {
+      return res.status(409).json({ success: false, message: 'Email / ID login sudah terdaftar' });
+    }
+
+    const passwordHash = await bcrypt.hash(String(password), 10);
+    const [result] = await pool.query(
+      `INSERT INTO users (name, email, phone, password_hash, role, branch_name, address)
+       VALUES (?, ?, ?, ?, 'courier', ?, ?)`,
+      [
+        String(name).trim(),
+        cleanEmail,
+        phone ? String(phone).trim() : null,
+        passwordHash,
+        branch_name ? String(branch_name).trim() : null,
+        address ? String(address).trim() : null,
+      ]
+    );
+
+    const [rows] = await pool.query(
+      'SELECT id, name, email, phone, role, branch_name, address, created_at FROM users WHERE id = ?',
+      [result.insertId]
+    );
+    res.status(201).json({ success: true, message: 'Akun kurir berhasil ditambahkan', data: rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal menambah akun kurir', error: err.message });
+  }
+});
+
+app.delete('/api/admin/couriers/:id', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [rows] = await pool.query("SELECT id FROM users WHERE id = ? AND role = 'courier'", [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Akun kurir tidak ditemukan' });
+    }
+    await pool.query("DELETE FROM users WHERE id = ? AND role = 'courier'", [id]);
+    res.json({ success: true, message: 'Akun kurir berhasil dihapus' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal menghapus akun kurir', error: err.message });
   }
 });
 

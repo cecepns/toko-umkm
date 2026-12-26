@@ -423,6 +423,30 @@ export default function OrdersPage() {
               </div>
             </div>
 
+            {/* Delivery Proof Photo from Courier */}
+            {selectedOrder.delivery_photo_url && (
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2">
+                <p className="font-bold text-emerald-900 text-xs">
+                  Bukti Foto Paket Sampai dari Kurir
+                </p>
+                <a
+                  href={resolveAssetUrl(selectedOrder.delivery_photo_url)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-block"
+                >
+                  <img
+                    src={resolveAssetUrl(selectedOrder.delivery_photo_url)}
+                    alt="Bukti pengiriman kurir"
+                    className="w-44 h-44 object-cover rounded-xl border border-emerald-200 bg-white"
+                  />
+                </a>
+                {selectedOrder.delivery_note && (
+                  <p className="text-xs text-emerald-800">{selectedOrder.delivery_note}</p>
+                )}
+              </div>
+            )}
+
             {/* Payment Info */}
             <div className="p-3.5 rounded-xl bg-brand-50 border border-brand-200 space-y-2">
               <p className="font-bold text-brand-900">

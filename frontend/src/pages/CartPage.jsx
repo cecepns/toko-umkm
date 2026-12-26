@@ -130,7 +130,7 @@ export default function CartPage() {
                   <p className="text-[11px] text-slate-600">
                     {gercepFreshBlocked
                       ? `Minimal belanja produk Gercep Fresh (Buah & Sayur) adalah ${formatRupiah(gercepFreshMin)} agar bisa checkout.`
-                      : 'Produk Buah & Sayur memerlukan Member aktif (Rp 20rb/bln) untuk menikmati gratis ongkir.'}
+                      : 'Produk Buah & Sayur memerlukan Member aktif untuk menikmati gratis ongkir.'}
                   </p>
                 </div>
               )}

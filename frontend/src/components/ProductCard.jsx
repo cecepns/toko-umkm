@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ShoppingCart, Package, Zap, Star } from 'lucide-react';
+import { Plus, Package, Zap, Star } from 'lucide-react';
 import { resolveAssetUrl } from '@/utils/api';
 import { formatRupiah, isGercepFreshItem } from '@/utils/format';
 import { useCart } from '@/context/CartContext';
@@ -66,9 +66,25 @@ export default function ProductCard({ product }) {
         )}
 
         {imageCount > 1 && imageUrl && (
-          <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-slate-900/60 text-white text-[10px] font-medium">
+          <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md bg-slate-900/60 text-white text-[10px] font-medium">
             {imageCount} foto
           </span>
+        )}
+
+        {product.stock > 0 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              addToCart(product, 1);
+            }}
+            aria-label={`Tambah ${product.name} ke keranjang`}
+            title="Tambah ke keranjang"
+            className="absolute bottom-2.5 right-2.5 w-9 h-9 rounded-full bg-brand-700 hover:bg-brand-800 active:scale-95 text-white shadow-md ring-2 ring-white/90 flex items-center justify-center transition-all"
+          >
+            <Plus className="w-5 h-5 stroke-[2.6]" />
+          </button>
         )}
 
         {product.stock <= 0 && (
@@ -137,33 +153,17 @@ export default function ProductCard({ product }) {
                   name: product.category_name || 'Buah & Sayur',
                   slug: product.category_slug || 'buah-sayur',
                   has_membership: 1,
-                  membership_fee: Number(product.category_membership_fee) > 0
-                    ? Number(product.category_membership_fee)
-                    : 20000,
                 })
               }
-              className="w-full flex items-center justify-between gap-1.5 py-1 px-2 rounded-lg bg-emerald-50/80 hover:bg-emerald-100 border border-emerald-200/80 transition-colors"
-              title="Gabung Member Buah & Sayur Rp 20.000/bulan"
+              className="w-full inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-emerald-50/90 hover:bg-emerald-100 border border-emerald-200/80 transition-colors"
+              title="Produk Gercep Fresh — Klik untuk info Member Buah & Sayur"
             >
-              <span className="inline-flex items-center gap-1 text-xs font-extrabold italic text-emerald-600">
-                <Zap className="w-3.5 h-3.5 fill-emerald-500 text-emerald-600 shrink-0" />
-                <span>Gercep Fresh</span>
-              </span>
-              <span className="text-[10px] font-bold text-emerald-700 whitespace-nowrap">
-                Member 20rb
+              <Zap className="w-3.5 h-3.5 fill-emerald-500 text-emerald-600 shrink-0" />
+              <span className="text-xs font-extrabold italic text-emerald-600 whitespace-nowrap">
+                Gercep Fresh
               </span>
             </button>
           )}
-
-          <button
-            type="button"
-            disabled={product.stock <= 0}
-            onClick={() => addToCart(product, 1)}
-            className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-brand-700 hover:bg-brand-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold transition-colors"
-          >
-            <ShoppingCart className="w-3.5 h-3.5" />
-            <span>Tambah</span>
-          </button>
         </div>
       </div>
     </div>

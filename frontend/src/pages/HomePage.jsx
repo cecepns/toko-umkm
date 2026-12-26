@@ -100,7 +100,7 @@ export default function HomePage() {
   const [latestProducts, setLatestProducts] = useState([]);
   const [storeSettings, setStoreSettings] = useState(null);
   const [loading, setLoading] = useState(true);
-  const { openMembershipModal } = useMembership();
+  const { openMembershipModal, membershipFee } = useMembership();
 
   useEffect(() => {
     let active = true;
@@ -232,34 +232,115 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* Store Hero / Pengumuman Section (Editable dari Pengaturan Toko) */}
-        <section className="rounded-2xl bg-gradient-to-r from-brand-900 via-brand-700 to-brand-600 text-white px-4 py-3.5 sm:px-6 sm:py-5 shadow-sm">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-5">
+        {/* Store Hero / Pengumuman Section (Vibrant Multi-Green Wave & Leaf Style) */}
+        <section
+          className="relative overflow-hidden rounded-2xl text-white px-4 py-4 sm:px-6 sm:py-5 shadow-md border border-lime-300/30"
+          style={{
+            background:
+              'linear-gradient(125deg, #65c914 0%, #159936 36%, #008238 68%, #045929 100%)',
+          }}
+        >
+          {/* Decorative Luminous Waves & Fresh Leaves SVG (tanpa gambar buah) */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 800 260"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 w-full h-full"
+          >
+            <defs>
+              <radialGradient id="heroGlowL" cx="12%" cy="15%" r="48%">
+                <stop offset="0%" stopColor="#d9f99d" stopOpacity="0.6" />
+                <stop offset="100%" stopColor="#84cc16" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="heroGlowR" cx="88%" cy="85%" r="45%">
+                <stop offset="0%" stopColor="#bef264" stopOpacity="0.45" />
+                <stop offset="100%" stopColor="#16a34a" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id="waveGrad1" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#bef264" stopOpacity="0.55" />
+                <stop offset="50%" stopColor="#4ade80" stopOpacity="0.35" />
+                <stop offset="100%" stopColor="#a3e635" stopOpacity="0.6" />
+              </linearGradient>
+              <linearGradient id="leafGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#bef264" stopOpacity="0.85" />
+                <stop offset="100%" stopColor="#15803d" stopOpacity="0.65" />
+              </linearGradient>
+            </defs>
+
+            <rect width="800" height="260" fill="url(#heroGlowL)" />
+            <rect width="800" height="260" fill="url(#heroGlowR)" />
+
+            {/* Flowing Ribbon Curves */}
+            <path
+              d="M -20 210 C 160 150, 320 245, 520 185 C 660 142, 740 165, 830 120 L 830 270 L -20 270 Z"
+              fill="#054e25"
+              fillOpacity="0.42"
+            />
+            <path
+              d="M -20 198 C 175 132, 330 232, 535 170 C 665 130, 745 152, 830 105"
+              fill="none"
+              stroke="url(#waveGrad1)"
+              strokeWidth="4"
+            />
+            <path
+              d="M -20 42 C 190 108, 410 -12, 650 58 C 725 80, 775 62, 830 34"
+              fill="none"
+              stroke="#d9f99d"
+              strokeOpacity="0.38"
+              strokeWidth="2.5"
+            />
+
+            {/* Fresh Leaves Top-Left & Bottom-Left */}
+            <path
+              d="M -8 54 C 14 22, 48 10, 78 14 C 66 44, 36 66, -8 54 Z"
+              fill="url(#leafGrad)"
+            />
+            <path d="M -4 52 C 26 38, 52 24, 72 16" stroke="#ecfccb" strokeOpacity="0.65" strokeWidth="1.5" fill="none" />
+            <path
+              d="M -12 248 C 4 202, 34 182, 62 178 C 58 214, 34 242, -12 248 Z"
+              fill="url(#leafGrad)"
+              fillOpacity="0.7"
+            />
+
+            {/* Fresh Leaves Top-Right & Bottom-Right */}
+            <path
+              d="M 810 188 C 770 196, 738 220, 718 258 C 756 254, 792 230, 810 188 Z"
+              fill="url(#leafGrad)"
+            />
+            <path d="M 806 192 C 774 214, 748 232, 724 252" stroke="#ecfccb" strokeOpacity="0.6" strokeWidth="1.5" fill="none" />
+            <path
+              d="M 808 26 C 778 24, 750 42, 738 72 C 768 70, 796 52, 808 26 Z"
+              fill="url(#leafGrad)"
+              fillOpacity="0.65"
+            />
+          </svg>
+
+          <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-5">
             <div className="space-y-1.5 max-w-xl text-center sm:text-left">
               {(storeSettings?.hero_badge ?? 'TOKO UMKM • Sliyeg, Indramayu') && (
-                <span className="inline-block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gold-400">
+                <span className="inline-block px-3 py-0.5 rounded-full bg-brand-950/75 border border-lime-300/40 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-gold-400 shadow-2xs">
                   {storeSettings?.hero_badge ?? 'TOKO UMKM • Sliyeg, Indramayu'}
                 </span>
               )}
-              <h2 className="text-base sm:text-xl font-extrabold tracking-tight leading-snug">
+              <h2 className="text-base sm:text-xl font-extrabold tracking-tight leading-snug drop-shadow-xs">
                 {storeSettings?.hero_title || 'Belanja Kebutuhan Harian & Produk UMKM Terlengkap'}
               </h2>
               {storeSettings?.hero_subtitle && (
-                <p className="text-[11px] sm:text-xs text-brand-100 leading-snug line-clamp-2">
+                <p className="text-[11px] sm:text-xs text-lime-50/95 leading-snug line-clamp-2 drop-shadow-2xs">
                   {storeSettings.hero_subtitle}
                 </p>
               )}
               <div className="pt-1 flex flex-wrap items-center justify-center sm:justify-start gap-2">
                 <Link
                   to="/katalog"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs shadow-sm transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 sm:px-5 sm:py-2 rounded-full bg-gold-400 hover:bg-gold-300 text-slate-950 font-extrabold text-xs shadow-sm transition-colors"
                 >
                   Belanja Sekarang
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
                 <Link
                   to="/katalog?sort=bestseller"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-xs transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 sm:px-5 sm:py-2 rounded-full bg-brand-950/55 hover:bg-brand-950/75 border border-white/80 text-white font-bold text-xs transition-colors"
                 >
                   Produk Terlaris
                 </Link>
@@ -267,7 +348,7 @@ export default function HomePage() {
             </div>
 
             <div className="hidden sm:flex items-center justify-center shrink-0">
-              <div className="w-20 h-20 lg:w-24 lg:h-24 rounded-full bg-white p-1.5 shadow-md">
+              <div className="w-20 h-20 lg:w-24 lg:h-24 rounded-full bg-white p-1.5 shadow-md ring-2 ring-lime-200/60">
                 <img
                   src="/logo.png"
                   alt="Logo TOKO UMKM"
@@ -370,7 +451,7 @@ export default function HomePage() {
                   {linkedMember && (
                     <span className="absolute -top-2 left-1/2 -translate-x-1/2 whitespace-nowrap inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-extrabold tracking-wide shadow-xs">
                       <BadgeCheck className="w-2.5 h-2.5" />
-                      Member 20rb
+                      Member {membershipFee >= 1000 ? `${Math.round(membershipFee / 1000)}rb` : `Rp${membershipFee}`}
                     </span>
                   )}
                   <CategoryIconTile cat={cat} />

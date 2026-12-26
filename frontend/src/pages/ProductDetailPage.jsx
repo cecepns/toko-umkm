@@ -34,7 +34,7 @@ export default function ProductDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { addToCart } = useCart();
-  const { openMembershipModal } = useMembership();
+  const { openMembershipModal, membershipFee } = useMembership();
 
   const [product, setProduct] = useState(null);
   const [activeImage, setActiveImage] = useState('');
@@ -273,19 +273,17 @@ export default function ProductDetailPage() {
                     name: product.category_name || 'Buah & Sayur',
                     slug: product.category_slug || 'buah-sayur',
                     has_membership: 1,
-                    membership_fee: Number(product.category_membership_fee) > 0
-                      ? Number(product.category_membership_fee)
-                      : 20000,
+                    membership_fee: membershipFee,
                   })
                 }
-                className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-colors text-left"
+                className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-colors text-left"
               >
-                <span className="inline-flex items-center gap-1.5 text-sm font-extrabold italic text-emerald-600">
+                <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold italic text-emerald-600 whitespace-nowrap shrink-0">
                   <Zap className="w-4 h-4 fill-emerald-500 text-emerald-600 shrink-0" />
                   <span>Gercep Fresh</span>
                 </span>
-                <span className="text-xs font-bold text-emerald-800">
-                  Gabung Member Rp 20.000/bln →
+                <span className="text-[11px] sm:text-xs font-bold text-emerald-800 whitespace-nowrap">
+                  Gabung Member {formatRupiah(membershipFee)}/bln →
                 </span>
               </button>
             )}

@@ -26,7 +26,7 @@ import SafeImage from '@/components/SafeImage';
 export default function CheckoutPage() {
   const { user, isAuthenticated } = useAuth();
   const { items, subtotal, gercepFreshSubtotal, otherSubtotal, clearCart } = useCart();
-  const { openMembershipModal } = useMembership();
+  const { openMembershipModal, membershipFee } = useMembership();
   const navigate = useNavigate();
 
   const [paymentAccounts, setPaymentAccounts] = useState([]);
@@ -382,7 +382,7 @@ export default function CheckoutPage() {
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors"
                       >
                         <BadgeCheck className="w-3.5 h-3.5" />
-                        Gabung Member Rp 20.000/bulan
+                        Gabung Member {formatRupiah(membershipFee)}/bulan
                       </button>
                     </div>
                   )}
