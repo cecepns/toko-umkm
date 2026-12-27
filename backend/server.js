@@ -1479,21 +1479,44 @@ app.get('/api/orders/checkout-meta', authenticateToken, async (req, res) => {
   }
 });
 
+const findOrderByCode = async (rawCode) => {
+  const raw = String(rawCode || '').trim();
+  if (!raw) return null;
+
+  const [exactRows] = await pool.query(
+    `SELECT o.*, u.name AS buyer_name, u.email AS buyer_email
+     FROM orders o
+     LEFT JOIN users u ON o.user_id = u.id
+     WHERE LOWER(o.order_code) = LOWER(?) OR LOWER(o.tracking_number) = LOWER(?)
+     LIMIT 1`,
+    [raw, raw]
+  );
+  if (exactRows.length > 0) return exactRows[0];
+
+  const compact = raw.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  if (compact.length < 6) return null;
+
+  const [normRows] = await pool.query(
+    `SELECT o.*, u.name AS buyer_name, u.email AS buyer_email
+     FROM orders o
+     LEFT JOIN users u ON o.user_id = u.id
+     WHERE UPPER(REPLACE(COALESCE(o.tracking_number, ''), '-', '')) = ?
+        OR UPPER(REPLACE(COALESCE(o.order_code, ''), '-', '')) = ?
+        OR UPPER(REPLACE(REPLACE(COALESCE(o.tracking_number, ''), 'RESI-', ''), '-', '')) = ?
+        OR UPPER(REPLACE(REPLACE(COALESCE(o.order_code, ''), 'UMKM-', ''), '-', '')) = ?
+     ORDER BY o.id DESC
+     LIMIT 1`,
+    [compact, compact, compact, compact]
+  );
+  return normRows[0] || null;
+};
+
 app.get('/api/orders/by-code/:code', authenticateToken, async (req, res) => {
   try {
-    const code = String(req.params.code || '').trim();
-    const [rows] = await pool.query(
-      `SELECT o.*, u.name AS buyer_name, u.email AS buyer_email
-       FROM orders o
-       LEFT JOIN users u ON o.user_id = u.id
-       WHERE o.order_code = ? OR o.tracking_number = ?
-       LIMIT 1`,
-      [code, code]
-    );
-    if (rows.length === 0) {
+    const order = await findOrderByCode(req.params.code);
+    if (!order) {
       return res.status(404).json({ success: false, message: 'Pesanan / Resi tidak ditemukan' });
     }
-    const order = rows[0];
     if (!['admin', 'courier'].includes(req.user.role) && order.user_id !== req.user.id) {
       return res.status(403).json({ success: false, message: 'Akses ditolak' });
     }
@@ -3079,14 +3102,10 @@ app.post('/api/courier/scan-input', authenticateToken, requireCourierOrAdmin, as
       return res.status(400).json({ success: false, message: 'Nomor resi atau kode order wajib diisi' });
     }
 
-    const [rows] = await pool.query(
-      'SELECT * FROM orders WHERE tracking_number = ? OR order_code = ? LIMIT 1',
-      [code, code]
-    );
-    if (rows.length === 0) {
+    const order = await findOrderByCode(code);
+    if (!order) {
       return res.status(404).json({ success: false, message: `Resi "${code}" tidak ditemukan` });
     }
-    const order = rows[0];
     if (order.status === 'cancelled') {
       return res.status(400).json({ success: false, message: 'Pesanan ini berstatus dibatalkan' });
     }
@@ -3151,15 +3170,11 @@ app.post(
         return res.status(400).json({ success: false, message: 'Aksi scan output tidak valid' });
       }
 
-      const [rows] = await pool.query(
-        'SELECT * FROM orders WHERE tracking_number = ? OR order_code = ? LIMIT 1',
-        [code, code]
-      );
-      if (rows.length === 0) {
+      const order = await findOrderByCode(code);
+      if (!order) {
         if (req.file) removeUploadedFile(`/uploads/${req.file.filename}`);
         return res.status(404).json({ success: false, message: `Resi "${code}" tidak ditemukan` });
       }
-      const order = rows[0];
       const [[courierUser]] = await pool.query('SELECT id, name, branch_name FROM users WHERE id = ?', [req.user.id]);
       const courierLabel = courierUser?.name || 'Kurir Gercep Expres';
       const photoUrl = req.file ? `/uploads/${req.file.filename}` : null;

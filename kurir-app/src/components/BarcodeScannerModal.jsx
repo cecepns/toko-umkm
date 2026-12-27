@@ -3,64 +3,108 @@ import { Html5Qrcode } from 'html5-qrcode';
 import { Camera, AlertCircle, Keyboard } from 'lucide-react';
 import Modal from './Modal';
 
-export default function BarcodeScannerModal({ isOpen, onClose, onDetected, title = 'Scan Barcode Resi' }) {
+export default function BarcodeScannerModal({
+  isOpen,
+  onClose,
+  onDetected,
+  title = 'Scan Barcode Resi',
+}) {
   const readerId = 'gercep-barcode-reader';
   const scannerRef = useRef(null);
+  const stoppingRef = useRef(false);
+  const onDetectedRef = useRef(onDetected);
+  const onCloseRef = useRef(onClose);
+
   const [camError, setCamError] = useState('');
   const [manualCode, setManualCode] = useState('');
 
   useEffect(() => {
+    onDetectedRef.current = onDetected;
+  }, [onDetected]);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
     if (!isOpen) return undefined;
     let active = true;
+    stoppingRef.current = false;
     setCamError('');
 
+    const safeStopScanner = async () => {
+      const instance = scannerRef.current;
+      if (!instance || stoppingRef.current) return;
+      stoppingRef.current = true;
+      scannerRef.current = null;
+      try {
+        if (instance.isScanning) {
+          await instance.stop();
+        }
+      } catch {
+        // Ignore stop errors if already stopped or unmounted
+      }
+      try {
+        instance.clear();
+      } catch {
+        // Ignore clear errors if DOM node was removed
+      }
+    };
+
     const startScanner = async () => {
+      const container = document.getElementById(readerId);
+      if (!container || !active) return;
+
       try {
         const html5QrCode = new Html5Qrcode(readerId);
         scannerRef.current = html5QrCode;
+
         await html5QrCode.start(
           { facingMode: 'environment' },
-          { fps: 10, qrbox: { width: 250, height: 140 } },
-          (decodedText) => {
+          {
+            fps: 10,
+            qrbox: (viewfinderWidth, viewfinderHeight) => ({
+              width: Math.max(140, Math.min(250, Math.floor(viewfinderWidth * 0.8))),
+              height: Math.max(90, Math.min(140, Math.floor(viewfinderHeight * 0.55))),
+            }),
+          },
+          async (decodedText) => {
             if (!active) return;
             const clean = String(decodedText || '').trim();
-            if (clean) {
-              active = false;
-              html5QrCode.stop().catch(() => {});
-              onDetected(clean);
-              onClose();
-            }
+            if (!clean) return;
+            active = false;
+            await safeStopScanner();
+            onDetectedRef.current?.(clean);
+            onCloseRef.current?.();
           },
           () => {}
         );
       } catch (err) {
         if (active) {
+          const msg = String(err?.message || err || '');
           setCamError(
-            err?.message?.includes('NotAllowedError')
+            msg.includes('NotAllowedError') || msg.includes('Permission')
               ? 'Izin kamera ditolak. Izinkan akses kamera di browser atau ketik nomor resi manual di bawah.'
-              : 'Kamera tidak tersedia di perangkat ini. Gunakan input manual resi di bawah.'
+              : 'Kamera tidak tersedia atau tidak didukung di browser ini. Gunakan input manual resi di bawah.'
           );
         }
       }
     };
 
-    const timer = setTimeout(startScanner, 180);
+    const timer = setTimeout(startScanner, 220);
     return () => {
       active = false;
       clearTimeout(timer);
-      if (scannerRef.current) {
-        scannerRef.current.stop().catch(() => {});
-        scannerRef.current = null;
-      }
+      safeStopScanner();
     };
-  }, [isOpen, onClose, onDetected]);
+  }, [isOpen]);
 
   const handleManualSubmit = (e) => {
     e.preventDefault();
     if (!manualCode.trim()) return;
-    onDetected(manualCode.trim());
+    onDetectedRef.current?.(manualCode.trim());
     setManualCode('');
-    onClose();
+    onCloseRef.current?.();
   };
 
   return (
